@@ -671,11 +671,12 @@ func (c *Controller) ListOrders(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"success":       true,
-		"data":          orders,
-		"total":         total,
-		"unread":        unread,
-		"status_counts": statusCounts,
+		"success":          true,
+		"data":             orders,
+		"total":            total,
+		"unread":           unread,
+		"status_counts":    statusCounts,
+		"biteship_enabled": c.svc.BiteshipEnabled(),
 	})
 }
 

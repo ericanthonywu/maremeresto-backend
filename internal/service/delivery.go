@@ -182,6 +182,7 @@ func (s *Service) QuoteDelivery(ctx context.Context, req *dto.DeliveryQuoteReque
 			DistanceKm:       distance,
 			DistanceMeters:   int(math.Round(distance * 1000)),
 			DeliveryFee:      fee,
+			BiteshipEnabled:  s.biteship.Enabled(),
 			ServiceFee:       set.ServiceFee,
 			MinOrderAmount:   0, // Minimum order removed
 			EtaMinutes:       EtaMinutes(distance),
@@ -279,8 +280,9 @@ func (s *Service) QuoteDelivery(ctx context.Context, req *dto.DeliveryQuoteReque
 	}
 
 	resp := &dto.DeliveryQuoteResponse{
-		Quotes:     quotes,
-		WithinSolo: withinSolo,
+		Quotes:          quotes,
+		WithinSolo:      withinSolo,
+		BiteshipEnabled: s.biteship.Enabled(),
 	}
 	if nearestIdx >= 0 && quotes[nearestIdx].WithinRadius {
 		quotes[nearestIdx].IsNearest = true

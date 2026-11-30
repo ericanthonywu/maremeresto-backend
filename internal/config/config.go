@@ -28,6 +28,7 @@ type Config struct {
 	GeocoderEmail     string `mapstructure:"GEOCODER_EMAIL"`
 	GeminiAPIKey      string `mapstructure:"GEMINI_API_KEY"`
 	GeminiModel       string `mapstructure:"GEMINI_MODEL"`
+	BiteshipEnabled   bool   `mapstructure:"BITESHIP_ENABLED"`
 	BiteshipAPIKey    string `mapstructure:"BITESHIP_API_KEY"`
 	BiteshipBaseURL   string `mapstructure:"BITESHIP_BASE_URL"`
 }
@@ -54,6 +55,7 @@ func Load() (*Config, error) {
 	viper.SetDefault("MIDTRANS_IS_PROD", false)
 	viper.SetDefault("GEMINI_API_KEY", "")
 	viper.SetDefault("GEMINI_MODEL", "gemini-2.5-flash")
+	viper.SetDefault("BITESHIP_ENABLED", false)
 	viper.SetDefault("BITESHIP_API_KEY", "")
 	viper.SetDefault("BITESHIP_BASE_URL", "https://api.biteship.com")
 
@@ -72,7 +74,7 @@ func Load() (*Config, error) {
 		"UPLOAD_DIR", "BASE_URL", "CUSTOMER_URL", "ADMIN_URL",
 		"GEOCODER_URL", "GEOCODER_EMAIL",
 		"GEMINI_API_KEY", "GEMINI_MODEL",
-		"BITESHIP_API_KEY", "BITESHIP_BASE_URL",
+		"BITESHIP_ENABLED", "BITESHIP_API_KEY", "BITESHIP_BASE_URL",
 	} {
 		if err := viper.BindEnv(key); err != nil {
 			return nil, err

@@ -57,13 +57,17 @@ type Service struct {
 }
 
 func NewService(repo *repository.Repository, cfg *config.Config, hub *ws.Hub) *Service {
+	biteshipAPIKey := ""
+	if cfg.BiteshipEnabled {
+		biteshipAPIKey = cfg.BiteshipAPIKey
+	}
 	s := &Service{
 		repo:        repo,
 		cfg:         cfg,
 		hub:         hub,
 		geocoder:    newGeocoder(cfg.GeocoderURL, cfg.GeocoderEmail),
 		gemini:      NewGeminiClient(cfg.GeminiAPIKey, cfg.GeminiModel),
-		biteship:    NewBiteshipClient(cfg.BiteshipAPIKey, cfg.BiteshipBaseURL),
+		biteship:    NewBiteshipClient(biteshipAPIKey, cfg.BiteshipBaseURL),
 		lastAlertAt: make(map[string]time.Time),
 	}
 
@@ -76,6 +80,11 @@ func NewService(repo *repository.Repository, cfg *config.Config, hub *ws.Hub) *S
 	hub.SetAuthorizer(s.authorizeRoom)
 
 	return s
+}
+
+// BiteshipEnabled reports whether Biteship courier integration is active.
+func (s *Service) BiteshipEnabled() bool {
+	return s.biteship.Enabled()
 }
 
 // authorizeRoom is the websocket access policy. Order payloads carry the
@@ -828,7 +837,7 @@ func (s *Service) CreateOrder(ctx context.Context, userID *uuid.UUID, req *dto.C
 	deliveryFee := DeliveryFee(settings, distanceKm, subtotal, req.OrderType)
 	var courierCompanyPtr, courierTypePtr, courierNamePtr *string
 	isCourierCOD := false
-	if isDelivery {
+	if isDelivery && s.biteship.Enabled() {
 		requestedCOD := strings.EqualFold(strings.TrimSpace(req.CourierType), "cod")
 		cCompany := strings.ToLower(strings.TrimSpace(req.CourierCompany))
 		if cCompany == "" {
@@ -1111,7 +1120,7 @@ func (s *Service) UpdateOrderStatus(ctx context.Context, orderID uuid.UUID, newS
 // paid delivery order and moves an accepted order to completed (Sedang diantar).
 func (s *Service) DispatchCourier(ctx context.Context, orderID uuid.UUID, courierCompany string, expectedBranchID *uuid.UUID, expectedVersion int) (*model.Order, error) {
 	if !s.biteship.Enabled() {
-		return nil, apperror.Invalid("integrasi Biteship belum dikonfigurasi pada server")
+		return nil, apperror.Invalid("layanan kurir Biteship sedang dinonaktifkan")
 	}
 
 	order, err := s.repo.FindOrderByID(ctx, orderID)
@@ -1292,6 +1301,9 @@ func (s *Service) DispatchCourier(ctx context.Context, orderID uuid.UUID, courie
 // HandleBiteshipWebhook processes status, waybill, and driver updates pushed
 // by Biteship and broadcasts live changes over WebSocket.
 func (s *Service) HandleBiteshipWebhook(ctx context.Context, payload map[string]any) error {
+	if !s.biteship.Enabled() {
+		return nil
+	}
 	if len(payload) == 0 {
 		return nil
 	}

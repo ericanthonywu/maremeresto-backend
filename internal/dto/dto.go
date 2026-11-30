@@ -741,6 +741,7 @@ type BranchDeliveryQuote struct {
 	DistanceKm       float64         `json:"distance_km"`
 	DistanceMeters   int             `json:"distance_meters"`
 	DeliveryFee        int             `json:"delivery_fee"`
+	BiteshipEnabled    bool            `json:"biteship_enabled"`
 	CourierOptions     []CourierOption `json:"courier_options,omitempty"`
 	CourierUnavailable bool            `json:"courier_unavailable"`
 	CourierError       string          `json:"courier_error,omitempty"`
@@ -759,6 +760,7 @@ type DeliveryQuoteResponse struct {
 	Quotes          []BranchDeliveryQuote `json:"quotes"`
 	NearestBranchID *uuid.UUID            `json:"nearest_branch_id,omitempty"`
 	WithinSolo      bool                  `json:"within_solo"`
+	BiteshipEnabled bool                  `json:"biteship_enabled"`
 }
 
 // ---------------------------------------------------------------------
