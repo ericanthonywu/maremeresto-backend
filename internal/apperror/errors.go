@@ -1,9 +1,14 @@
 package apperror
 
 import (
+	"context"
 	"errors"
 	"net/http"
 )
+
+// StatusClientClosedRequest mirrors Nginx's 499 status for requests aborted
+// by the client before a response is written.
+const StatusClientClosedRequest = 499
 
 var (
 	ErrNotFound                = errors.New("resource not found")
@@ -80,6 +85,8 @@ func FromError(err error) *AppError {
 		return New(http.StatusForbidden, err.Error(), err)
 	case errors.Is(err, ErrConflict), errors.Is(err, ErrOrderAlreadyPaid), errors.Is(err, ErrConcurrentModification):
 		return New(http.StatusConflict, err.Error(), err)
+	case errors.Is(err, context.Canceled):
+		return New(StatusClientClosedRequest, "permintaan dibatalkan oleh klien", err)
 	case errors.Is(err, ErrTooManyRequests):
 		return New(http.StatusTooManyRequests, err.Error(), err)
 	case errors.Is(err, ErrGeocoderUnavailable), errors.Is(err, ErrMidtransFailed):

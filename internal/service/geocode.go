@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -99,6 +100,9 @@ func (g *geocoder) fetch(ctx context.Context, path string, params url.Values) ([
 
 	resp, err := g.client.Do(req)
 	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+			return nil, context.Canceled
+		}
 		slog.ErrorContext(ctx, "geocoder upstream request failed", "path", path, "err", err)
 		return nil, fmt.Errorf("%w: %v", apperror.ErrGeocoderUnavailable, err)
 	}

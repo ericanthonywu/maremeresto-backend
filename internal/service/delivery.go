@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -224,6 +225,10 @@ func (s *Service) QuoteDelivery(ctx context.Context, req *dto.DeliveryQuoteReque
 				defer wg.Done()
 				opts, err := s.biteship.GetInstantRates(rateCtx, br.Latitude, br.Longitude, req.Lat, req.Lon, rateItems)
 				if err != nil {
+					if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+						slog.DebugContext(rateCtx, "biteship quote canceled", "branch", br.Slug, "err", err)
+						return
+					}
 					slog.ErrorContext(rateCtx, "biteship quote failed", "branch", br.Slug, "err", err)
 					quotes[idx].CourierOptions = []dto.CourierOption{}
 					quotes[idx].DeliveryFee = 0
@@ -246,6 +251,10 @@ func (s *Service) QuoteDelivery(ctx context.Context, req *dto.DeliveryQuoteReque
 			}(i, b)
 		}
 		wg.Wait()
+
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return nil, ctx.Err()
+		}
 
 		if len(biteshipErrors) > 0 {
 			s.notifyBiteshipOutage(

@@ -1,10 +1,15 @@
 package middleware
 
 import (
+	"bytes"
+	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/ericanthonywu/maremereso-olga/backend/internal/apperror"
 	"github.com/ericanthonywu/maremereso-olga/backend/internal/logging"
 )
 
@@ -52,5 +57,45 @@ func TestLoggerTraceIDPropagation(t *testing.T) {
 	gotBad := recBad.Header().Get("X-Trace-Id")
 	if gotBad == "" || gotBad == "bad trace\nline" {
 		t.Fatalf("expected sanitized fallback trace ID, got %q", gotBad)
+	}
+}
+
+func TestLoggerCanceledContextDowngrades500(t *testing.T) {
+	var buf bytes.Buffer
+	orig := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	t.Cleanup(func() { slog.SetDefault(orig) })
+
+	handler := Logger(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/dashboard", nil).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	out := buf.String()
+	if strings.Contains(out, "level=ERROR") {
+		t.Fatalf("expected no ERROR log on canceled request, got: %s", out)
+	}
+	if strings.Contains(out, "status=500") {
+		t.Fatalf("expected status=499 instead of status=500, got: %s", out)
+	}
+	if !strings.Contains(out, "status=499") || !strings.Contains(out, "level=WARN") {
+		t.Fatalf("expected WARN status=499 log, got: %s", out)
+	}
+
+	// Normal 499 written by controller should also log WARN status=499.
+	buf.Reset()
+	ctrlHandler := Logger(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(apperror.StatusClientClosedRequest)
+	}))
+	rec2 := httptest.NewRecorder()
+	ctrlHandler.ServeHTTP(rec2, req)
+	out2 := buf.String()
+	if strings.Contains(out2, "level=ERROR") || !strings.Contains(out2, "status=499") {
+		t.Fatalf("expected WARN status=499 log, got: %s", out2)
 	}
 }

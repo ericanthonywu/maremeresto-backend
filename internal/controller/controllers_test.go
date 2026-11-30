@@ -1,10 +1,16 @@
 package controller
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/ericanthonywu/maremereso-olga/backend/internal/apperror"
 )
 
 func TestHandleBiteshipWebhook(t *testing.T) {
@@ -87,4 +93,43 @@ func TestPostClientLog(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWriteErrorContextCanceled(t *testing.T) {
+	var buf bytes.Buffer
+	orig := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(orig) })
+
+	t.Run("context.Canceled maps to 499 without ERROR log", func(t *testing.T) {
+		buf.Reset()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/dashboard", nil)
+		rec := httptest.NewRecorder()
+
+		writeError(rec, req, context.Canceled)
+
+		if rec.Code != apperror.StatusClientClosedRequest {
+			t.Fatalf("got status %d, want %d", rec.Code, apperror.StatusClientClosedRequest)
+		}
+		if strings.Contains(buf.String(), "level=ERROR") {
+			t.Fatalf("expected no ERROR log, got: %s", buf.String())
+		}
+	})
+
+	t.Run("canceled request context downgrades unmapped error to 499", func(t *testing.T) {
+		buf.Reset()
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/dashboard", nil).WithContext(ctx)
+		rec := httptest.NewRecorder()
+
+		writeError(rec, req, errors.New("connection reset"))
+
+		if rec.Code != apperror.StatusClientClosedRequest {
+			t.Fatalf("got status %d, want %d", rec.Code, apperror.StatusClientClosedRequest)
+		}
+		if strings.Contains(buf.String(), "level=ERROR") {
+			t.Fatalf("expected no ERROR log, got: %s", buf.String())
+		}
+	})
 }

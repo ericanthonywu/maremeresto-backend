@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ericanthonywu/maremereso-olga/backend/internal/apperror"
 	"github.com/ericanthonywu/maremereso-olga/backend/internal/config"
 	"github.com/ericanthonywu/maremereso-olga/backend/internal/logging"
 	chimw "github.com/go-chi/chi/v5/middleware"
@@ -360,7 +362,13 @@ func Logger(next http.Handler) http.Handler {
 		rec := &statusRecorder{ResponseWriter: w}
 		next.ServeHTTP(rec, r)
 		if rec.status == 0 {
-			rec.status = http.StatusOK
+			if errors.Is(r.Context().Err(), context.Canceled) {
+				rec.status = apperror.StatusClientClosedRequest
+			} else {
+				rec.status = http.StatusOK
+			}
+		} else if rec.status >= 500 && errors.Is(r.Context().Err(), context.Canceled) {
+			rec.status = apperror.StatusClientClosedRequest
 		}
 
 		level := slog.LevelInfo

@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -51,6 +52,9 @@ func ok(w http.ResponseWriter, data any) {
 
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	appErr := apperror.FromError(err)
+	if appErr.Code >= 500 && errors.Is(r.Context().Err(), context.Canceled) {
+		appErr = apperror.New(apperror.StatusClientClosedRequest, "permintaan dibatalkan oleh klien", err)
+	}
 	attrs := []any{"status", appErr.Code, "method", r.Method, "path", r.URL.Path, "err", err}
 	if claims := actor(r); claims != nil {
 		attrs = append(attrs, "user_id", claims.UserID, "role", claims.Role)
@@ -1060,6 +1064,11 @@ func (c *Controller) HandleMidtransNotification(w http.ResponseWriter, r *http.R
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
 			return
 		}
+		if errors.Is(err, context.Canceled) || errors.Is(r.Context().Err(), context.Canceled) {
+			slog.DebugContext(r.Context(), "Midtrans webhook canceled", "order_id", notification["order_id"], "err", err)
+			http.Error(w, "client closed request", apperror.StatusClientClosedRequest)
+			return
+		}
 		slog.ErrorContext(r.Context(), "failed to process Midtrans webhook", "order_id", notification["order_id"], "err", err)
 		http.Error(w, "processing error", http.StatusInternalServerError)
 		return
@@ -1097,6 +1106,11 @@ func (c *Controller) HandleBiteshipWebhook(w http.ResponseWriter, r *http.Reques
 
 	if r.Method == http.MethodPost && c.svc != nil && len(payload) > 0 {
 		if err := c.svc.HandleBiteshipWebhook(r.Context(), payload); err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(r.Context().Err(), context.Canceled) {
+				slog.DebugContext(r.Context(), "Biteship webhook canceled", "err", err)
+				http.Error(w, "client closed request", apperror.StatusClientClosedRequest)
+				return
+			}
 			slog.ErrorContext(r.Context(), "failed to process Biteship webhook", "err", err)
 			http.Error(w, "processing error", http.StatusInternalServerError)
 			return

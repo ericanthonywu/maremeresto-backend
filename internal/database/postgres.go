@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -37,6 +38,8 @@ func (queryTracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pgx.Trac
 	attrs := []any{"sql", start.sql, "duration", elapsed, "command_tag", data.CommandTag.String()}
 
 	switch {
+	case data.Err != nil && (errors.Is(data.Err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled)):
+		slog.DebugContext(ctx, "Database query canceled", append(attrs, "err", data.Err)...)
 	case data.Err != nil:
 		slog.ErrorContext(ctx, "Database query failed", append(attrs, "err", data.Err)...)
 	case elapsed >= slowQueryThreshold:
