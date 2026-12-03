@@ -995,13 +995,13 @@ func (s *Service) CreateOrder(ctx context.Context, userID *uuid.UUID, req *dto.C
 		Discount:           discount,
 		GrandTotal:         grandTotal,
 		ScheduledAt:        req.ScheduledAt,
-		CourierCompany:     courierCompany,
-		CourierType:        courierType,
-		CourierName:        courierName,
+		CourierCompany:     courierCompanyPtr,
+		CourierType:        courierTypePtr,
+		CourierName:        courierNamePtr,
 		UTMSource:          utmSourcePtr,
 		UTMMedium:          utmMediumPtr,
 		UTMCampaign:        utmCampaignPtr,
-		Items:              items,
+		Items:              orderItems,
 	}
 	if promoCode != "" {
 		order.PromoCode = &promoCode
@@ -2721,4 +2721,12 @@ func (s *Service) UpdateBranchCredentials(
 	}
 
 	return s.repo.UpsertBranchStaffCredentials(ctx, branchID, req.Username, passwordHash, req.Email, req.Name, req.Phone)
+}
+
+func (s *Service) RecordVisit(ctx context.Context, req dto.RecordVisitRequest, userAgent string) error {
+	return s.repo.RecordVisit(ctx, req, userAgent)
+}
+
+func (s *Service) GetTrafficAnalytics(ctx context.Context, days int) (*dto.TrafficAnalyticsResponse, error) {
+	return s.repo.GetTrafficAnalytics(ctx, days)
 }
