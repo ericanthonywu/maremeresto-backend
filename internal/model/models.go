@@ -133,6 +133,9 @@ type Order struct {
 	DriverPlate         *string        `json:"driver_plate,omitempty"`
 	DriverPhotoURL      *string        `json:"driver_photo_url,omitempty"`
 	CourierDispatchedAt *time.Time     `json:"courier_dispatched_at,omitempty"`
+	UTMSource           *string        `json:"utm_source,omitempty"`
+	UTMMedium           *string        `json:"utm_medium,omitempty"`
+	UTMCampaign         *string        `json:"utm_campaign,omitempty"`
 	AcknowledgedAt     *time.Time     `json:"acknowledged_at,omitempty"`
 	RejectionReason    *string        `json:"rejection_reason,omitempty"`
 	Version            int            `json:"version"`

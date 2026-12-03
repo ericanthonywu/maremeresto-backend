@@ -108,6 +108,9 @@ type CreateOrderRequest struct {
 	ScheduledAt     *time.Time               `json:"scheduled_at"`
 	CourierCompany  string                   `json:"courier_company"`
 	CourierType     string                   `json:"courier_type"`
+	UTMSource       string                   `json:"utm_source"`
+	UTMMedium       string                   `json:"utm_medium"`
+	UTMCampaign     string                   `json:"utm_campaign"`
 	Items           []CreateOrderItemRequest `json:"items" validate:"required,min=1"`
 }
 
@@ -120,6 +123,9 @@ func (r *CreateOrderRequest) Validate() error {
 	r.PromoCode = strings.ToUpper(strings.TrimSpace(r.PromoCode))
 	r.CourierCompany = strings.ToLower(strings.TrimSpace(r.CourierCompany))
 	r.CourierType = strings.ToLower(strings.TrimSpace(r.CourierType))
+	r.UTMSource = SanitizeOptionalString(strings.ToLower(r.UTMSource), 100)
+	r.UTMMedium = SanitizeOptionalString(strings.ToLower(r.UTMMedium), 100)
+	r.UTMCampaign = SanitizeOptionalString(strings.ToLower(r.UTMCampaign), 100)
 
 	if r.CourierCompany != "" && r.CourierCompany != "gojek" && r.CourierCompany != "grab" {
 		return apperror.Invalid("kurir pengiriman harus GoSend atau Grab")
