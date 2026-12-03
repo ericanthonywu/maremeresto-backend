@@ -19,14 +19,14 @@ func trimLimit(s string, maxLen int) string {
 
 func (c *Controller) RecordVisit(w http.ResponseWriter, r *http.Request) {
 	var req dto.RecordVisitRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, err)
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, r, err)
 		return
 	}
 	req.VisitorID = trimLimit(req.VisitorID, 64)
 	req.SessionID = trimLimit(req.SessionID, 64)
 	if req.VisitorID == "" || req.SessionID == "" {
-		writeError(w, apperror.Invalid("visitor_id dan session_id wajib diisi"))
+		writeError(w, r, apperror.Invalid("visitor_id dan session_id wajib diisi"))
 		return
 	}
 	req.EventType = trimLimit(strings.ToLower(req.EventType), 32)
@@ -38,8 +38,8 @@ func (c *Controller) RecordVisit(w http.ResponseWriter, r *http.Request) {
 	req.BranchSlug = trimLimit(strings.ToLower(req.BranchSlug), 100)
 	ua := trimLimit(r.UserAgent(), 500)
 
-	if err := c.repo.RecordVisit(ctxOrBg(r), req, ua); err != nil {
-		writeError(w, apperror.Internal("gagal mencatat kunjungan"))
+	if err := c.svc.RecordVisit(r.Context(), req, ua); err != nil {
+		writeError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -50,10 +50,10 @@ func (c *Controller) TrafficAnalytics(w http.ResponseWriter, r *http.Request) {
 	if d, err := strconv.Atoi(r.URL.Query().Get("days")); err == nil && d > 0 && d <= 365 {
 		days = d
 	}
-	res, err := c.repo.GetTrafficAnalytics(ctxOrBg(r), days)
+	res, err := c.svc.GetTrafficAnalytics(r.Context(), days)
 	if err != nil {
-		writeError(w, apperror.Internal("gagal memuat analitik traffic"))
+		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": res})
 }

@@ -734,9 +734,10 @@ func (r *Repository) CreateOrder(ctx context.Context, tx pgx.Tx, order *model.Or
 			delivery_lat, delivery_lon, delivery_distance_km,
 			subtotal, delivery_fee, service_fee, discount, grand_total,
 			promo_code, scheduled_at,
-			courier_company, courier_type, courier_name, version
+			courier_company, courier_type, courier_name, version,
+			utm_source, utm_medium, utm_campaign
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, 1
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, 1, $23, $24, $25
 		) RETURNING id, version, created_at, updated_at
 	`
 	err := tx.QueryRow(ctx, query,
@@ -746,6 +747,7 @@ func (r *Repository) CreateOrder(ctx context.Context, tx pgx.Tx, order *model.Or
 		order.Subtotal, order.DeliveryFee, order.ServiceFee, order.Discount, order.GrandTotal,
 		order.PromoCode, order.ScheduledAt,
 		order.CourierCompany, order.CourierType, order.CourierName,
+		order.UTMSource, order.UTMMedium, order.UTMCampaign,
 	).Scan(&order.ID, &order.Version, &order.CreatedAt, &order.UpdatedAt)
 	if err != nil {
 		return err

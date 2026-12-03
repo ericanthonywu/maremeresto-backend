@@ -965,6 +965,17 @@ func (s *Service) CreateOrder(ctx context.Context, userID *uuid.UUID, req *dto.C
 		lonPtr = req.DeliveryLon
 	}
 
+	var utmSourcePtr, utmMediumPtr, utmCampaignPtr *string
+	if req.UTMSource != "" {
+		utmSourcePtr = &req.UTMSource
+	}
+	if req.UTMMedium != "" {
+		utmMediumPtr = &req.UTMMedium
+	}
+	if req.UTMCampaign != "" {
+		utmCampaignPtr = &req.UTMCampaign
+	}
+
 	order := &model.Order{
 		OrderNumber:        orderNumber,
 		UserID:             userID,
@@ -984,10 +995,13 @@ func (s *Service) CreateOrder(ctx context.Context, userID *uuid.UUID, req *dto.C
 		Discount:           discount,
 		GrandTotal:         grandTotal,
 		ScheduledAt:        req.ScheduledAt,
-		CourierCompany:     courierCompanyPtr,
-		CourierType:        courierTypePtr,
-		CourierName:        courierNamePtr,
-		Items:              orderItems,
+		CourierCompany:     courierCompany,
+		CourierType:        courierType,
+		CourierName:        courierName,
+		UTMSource:          utmSourcePtr,
+		UTMMedium:          utmMediumPtr,
+		UTMCampaign:        utmCampaignPtr,
+		Items:              items,
 	}
 	if promoCode != "" {
 		order.PromoCode = &promoCode
