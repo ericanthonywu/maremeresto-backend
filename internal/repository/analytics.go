@@ -179,3 +179,170 @@ func (r *Repository) branchBreakdown(ctx context.Context, from, to time.Time) ([
 	}
 	return out, rows.Err()
 }
+
+func nullIfEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func (r *Repository) RecordVisit(ctx context.Context, req dto.RecordVisitRequest, userAgent string) error {
+	eventType := req.EventType
+	if eventType == "" {
+		eventType = "page_view"
+	}
+	path := req.Path
+	if path == "" {
+		path = "/"
+	}
+	_, err := r.db.Exec(ctx, `
+		INSERT INTO traffic_events (
+			visitor_id, session_id, event_type, path,
+			utm_source, utm_medium, utm_campaign, referrer, branch_slug, user_agent
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+	`,
+		req.VisitorID,
+		req.SessionID,
+		eventType,
+		path,
+		nullIfEmpty(req.UTMSource),
+		nullIfEmpty(req.UTMMedium),
+		nullIfEmpty(req.UTMCampaign),
+		nullIfEmpty(req.Referrer),
+		nullIfEmpty(req.BranchSlug),
+		nullIfEmpty(userAgent),
+	)
+	if err != nil {
+		return fmt.Errorf("record visit: %w", err)
+	}
+	return nil
+}
+
+func (r *Repository) GetTrafficAnalytics(ctx context.Context, days int) (*dto.TrafficAnalyticsResponse, error) {
+	if days <= 0 || days > 365 {
+		days = 30
+	}
+	since := time.Now().AddDate(0, 0, -days)
+
+	out := &dto.TrafficAnalyticsResponse{
+		Days:    days,
+		Sources: []dto.TrafficSourceStat{},
+		Daily:   []dto.TrafficDailyPoint{},
+	}
+
+	err := r.db.QueryRow(ctx, `
+		SELECT
+			COUNT(*)::int,
+			COUNT(DISTINCT visitor_id)::int,
+			COUNT(*) FILTER (WHERE utm_source = 'qr')::int,
+			COUNT(DISTINCT visitor_id) FILTER (WHERE utm_source = 'qr')::int
+		FROM traffic_events
+		WHERE created_at >= $1
+	`, since).Scan(&out.TotalVisits, &out.UniqueVisitors, &out.QRVisits, &out.QRUniqueVisitors)
+	if err != nil {
+		return nil, fmt.Errorf("traffic summary: %w", err)
+	}
+
+	err = r.db.QueryRow(ctx, `
+		SELECT
+			COUNT(*)::int,
+			COUNT(*) FILTER (WHERE utm_source = 'qr')::int,
+			COALESCE(SUM(grand_total) FILTER (WHERE utm_source = 'qr'), 0)::bigint
+		FROM orders
+		WHERE created_at >= $1
+		  AND status NOT IN ('cancelled', 'rejected')
+	`, since).Scan(&out.TotalOrders, &out.QROrders, &out.QRRevenue)
+	if err != nil {
+		return nil, fmt.Errorf("traffic order summary: %w", err)
+	}
+
+	rows, err := r.db.Query(ctx, `
+		WITH visit_agg AS (
+			SELECT
+				COALESCE(NULLIF(utm_source, ''), 'direct') AS source,
+				COALESCE(NULLIF(utm_medium, ''), '-') AS medium,
+				COUNT(*)::int AS visits,
+				COUNT(DISTINCT visitor_id)::int AS unique_visitors
+			FROM traffic_events
+			WHERE created_at >= $1
+			GROUP BY 1, 2
+		),
+		order_agg AS (
+			SELECT
+				COALESCE(NULLIF(utm_source, ''), 'direct') AS source,
+				COALESCE(NULLIF(utm_medium, ''), '-') AS medium,
+				COUNT(*)::int AS orders,
+				COALESCE(SUM(grand_total), 0)::bigint AS revenue
+			FROM orders
+			WHERE created_at >= $1
+			  AND status NOT IN ('cancelled', 'rejected')
+			GROUP BY 1, 2
+		)
+		SELECT
+			COALESCE(v.source, o.source) AS source,
+			COALESCE(v.medium, o.medium) AS medium,
+			COALESCE(v.visits, 0)::int AS visits,
+			COALESCE(v.unique_visitors, 0)::int AS unique_visitors,
+			COALESCE(o.orders, 0)::int AS orders,
+			COALESCE(o.revenue, 0)::bigint AS revenue
+		FROM visit_agg v
+		FULL OUTER JOIN order_agg o ON v.source = o.source AND v.medium = o.medium
+		ORDER BY visits DESC, orders DESC
+		LIMIT 20
+	`, since)
+	if err != nil {
+		return nil, fmt.Errorf("traffic sources: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var s dto.TrafficSourceStat
+		if err := rows.Scan(&s.Source, &s.Medium, &s.Visits, &s.UniqueVisitors, &s.Orders, &s.Revenue); err != nil {
+			return nil, fmt.Errorf("scan traffic source: %w", err)
+		}
+		out.Sources = append(out.Sources, s)
+	}
+
+	dailyRows, err := r.db.Query(ctx, `
+		WITH days AS (
+			SELECT generate_series(date_trunc('day', $1::timestamptz), date_trunc('day', NOW()), interval '1 day')::date AS d
+		),
+		v AS (
+			SELECT (created_at AT TIME ZONE 'Asia/Jakarta')::date AS d,
+			       COUNT(*)::int AS visits,
+			       COUNT(*) FILTER (WHERE utm_source = 'qr')::int AS qr_visits
+			FROM traffic_events
+			WHERE created_at >= $1
+			GROUP BY 1
+		),
+		o AS (
+			SELECT (created_at AT TIME ZONE 'Asia/Jakarta')::date AS d,
+			       COUNT(*)::int AS orders
+			FROM orders
+			WHERE created_at >= $1
+			  AND status NOT IN ('cancelled', 'rejected')
+			GROUP BY 1
+		)
+		SELECT to_char(days.d, 'YYYY-MM-DD'),
+		       COALESCE(v.visits, 0)::int,
+		       COALESCE(v.qr_visits, 0)::int,
+		       COALESCE(o.orders, 0)::int
+		FROM days
+		LEFT JOIN v ON v.d = days.d
+		LEFT JOIN o ON o.d = days.d
+		ORDER BY days.d ASC
+	`, since)
+	if err != nil {
+		return nil, fmt.Errorf("traffic daily: %w", err)
+	}
+	defer dailyRows.Close()
+	for dailyRows.Next() {
+		var p dto.TrafficDailyPoint
+		if err := dailyRows.Scan(&p.Date, &p.Visits, &p.QRVisits, &p.Orders); err != nil {
+			return nil, fmt.Errorf("scan traffic daily: %w", err)
+		}
+		out.Daily = append(out.Daily, p)
+	}
+
+	return out, nil
+}

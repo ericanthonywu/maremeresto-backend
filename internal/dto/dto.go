@@ -123,9 +123,9 @@ func (r *CreateOrderRequest) Validate() error {
 	r.PromoCode = strings.ToUpper(strings.TrimSpace(r.PromoCode))
 	r.CourierCompany = strings.ToLower(strings.TrimSpace(r.CourierCompany))
 	r.CourierType = strings.ToLower(strings.TrimSpace(r.CourierType))
-	r.UTMSource = SanitizeOptionalString(strings.ToLower(r.UTMSource), 100)
-	r.UTMMedium = SanitizeOptionalString(strings.ToLower(r.UTMMedium), 100)
-	r.UTMCampaign = SanitizeOptionalString(strings.ToLower(r.UTMCampaign), 100)
+	r.UTMSource = truncateString(strings.ToLower(r.UTMSource), 100)
+	r.UTMMedium = truncateString(strings.ToLower(r.UTMMedium), 100)
+	r.UTMCampaign = truncateString(strings.ToLower(r.UTMCampaign), 100)
 
 	if r.CourierCompany != "" && r.CourierCompany != "gojek" && r.CourierCompany != "grab" {
 		return apperror.Invalid("kurir pengiriman harus GoSend atau Grab")
@@ -952,5 +952,48 @@ func (r *ClientLogRequest) Validate() error {
 	r.Release = truncateString(r.Release, 64)
 	r.UserAgent = truncateString(r.UserAgent, 300)
 	return nil
+}
+
+// ---- Traffic & UTM Analytics ----
+
+type RecordVisitRequest struct {
+	VisitorID   string `json:"visitor_id"`
+	SessionID   string `json:"session_id"`
+	EventType   string `json:"event_type"`
+	Path        string `json:"path"`
+	UTMSource   string `json:"utm_source"`
+	UTMMedium   string `json:"utm_medium"`
+	UTMCampaign string `json:"utm_campaign"`
+	Referrer    string `json:"referrer"`
+	BranchSlug  string `json:"branch_slug"`
+}
+
+type TrafficSourceStat struct {
+	Source         string `json:"source"`
+	Medium         string `json:"medium"`
+	Visits         int    `json:"visits"`
+	UniqueVisitors int    `json:"unique_visitors"`
+	Orders         int    `json:"orders"`
+	Revenue        int64  `json:"revenue"`
+}
+
+type TrafficDailyPoint struct {
+	Date     string `json:"date"`
+	Visits   int    `json:"visits"`
+	QRVisits int    `json:"qr_visits"`
+	Orders   int    `json:"orders"`
+}
+
+type TrafficAnalyticsResponse struct {
+	Days             int                   `json:"days"`
+	TotalVisits      int                   `json:"total_visits"`
+	UniqueVisitors   int                   `json:"unique_visitors"`
+	QRVisits         int                   `json:"qr_visits"`
+	QRUniqueVisitors int                   `json:"qr_unique_visitors"`
+	QROrders         int                   `json:"qr_orders"`
+	QRRevenue        int64                 `json:"qr_revenue"`
+	TotalOrders      int                   `json:"total_orders"`
+	Sources          []TrafficSourceStat `json:"sources"`
+	Daily            []TrafficDailyPoint `json:"daily"`
 }
 

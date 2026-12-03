@@ -73,6 +73,7 @@ func registerRESTRoutes(
 		public.Post("/api/v1/webhooks/biteship", ctrl.HandleBiteshipWebhook)
 		public.Get("/api/v1/webhooks/biteship", ctrl.HandleBiteshipWebhook)
 		public.Head("/api/v1/webhooks/biteship", ctrl.HandleBiteshipWebhook)
+		public.Post("/api/v1/analytics/visit", ctrl.RecordVisit)
 	})
 
 	// Frontend error log ingestion (rate-limited, unauthenticated so boot/chunk/guest errors are captured).
@@ -155,7 +156,7 @@ func registerRESTRoutes(
 		admin.Put("/api/v1/admin/branches/{id}/profile", ctrl.UpdateBranchProfile)
 
 		admin.Get("/api/v1/admin/feedback", ctrl.ListFeedback)
-		admin.Get("/api/v1/admin/analytics/sales", ctrl.SalesAnalytics)
+		admin.Get("/api/v1/admin/feedback/analytics", ctrl.FeedbackAnalytics)
 		admin.Get("/api/v1/admin/analytics/traffic", ctrl.TrafficAnalytics)
 		admin.Post("/api/v1/admin/feedback/ai-summary", ctrl.GenerateFeedbackAISummary)
 
