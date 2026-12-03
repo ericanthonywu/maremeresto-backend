@@ -19,7 +19,7 @@ func trimLimit(s string, maxLen int) string {
 
 func (c *Controller) RecordVisit(w http.ResponseWriter, r *http.Request) {
 	var req dto.RecordVisitRequest
-	if err := readJSON(r, &req); err != nil {
+	if err := decode(w, r, &req); err != nil {
 		writeError(w, r, err)
 		return
 	}
