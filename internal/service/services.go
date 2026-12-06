@@ -746,13 +746,9 @@ var validTransitions = map[string][]string{
 	"accepted": {"completed", "rejected", "cancelled"},
 }
 
-// statusesCustomerMayCancel: once a barista has started making the drinks the
-// ingredients are already spent, so self-service cancellation stops there.
+// statusesCustomerMayCancel: once a barista has started making the drinks or an
+// order has been paid, self-service cancellation stops there.
 var statusesCustomerMayCancel = map[string]bool{"pending": true}
-
-// customerCancelWindow is the "5 minute cancellation guarantee" advertised in
-// the customer app.
-const customerCancelWindow = 5 * time.Minute
 
 func (s *Service) CreateOrder(ctx context.Context, userID *uuid.UUID, req *dto.CreateOrderRequest) (*model.Order, error) {
 	if err := req.Validate(); err != nil {
@@ -1666,8 +1662,8 @@ func (s *Service) broadcastStatus(order *model.Order, message string) {
 	s.hub.Broadcast(ws.RoomOwner, "status_updated", payload)
 }
 
-// CancelOrder is the customer-facing cancellation. Staff cancel through
-// UpdateOrderStatus instead, which is not time-boxed.
+// CancelOrder is the customer-facing cancellation. Only unpaid pending orders
+// may be cancelled by the customer; staff cancel through UpdateOrderStatus.
 func (s *Service) CancelOrder(ctx context.Context, orderID uuid.UUID) (*model.Order, error) {
 	order, err := s.repo.FindOrderByID(ctx, orderID)
 	if err != nil {
@@ -1681,12 +1677,9 @@ func (s *Service) CancelOrder(ctx context.Context, orderID uuid.UUID) (*model.Or
 		return order, nil
 	}
 
-	// Both the status and the time window must allow self-service cancellation.
+	// Only pending, unpaid orders may be cancelled by the customer.
 	if !statusesCustomerMayCancel[order.Status] {
 		return nil, apperror.Invalid("pesanan sudah diproses dan tidak dapat dibatalkan sendiri, silakan hubungi outlet")
-	}
-	if time.Since(order.CreatedAt) > customerCancelWindow {
-		return nil, apperror.Invalid("batas waktu pembatalan mandiri (5 menit) telah lewat, silakan hubungi outlet")
 	}
 
 	// A paid order must be refunded through the payment gateway rather than
