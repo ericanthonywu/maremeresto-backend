@@ -1692,6 +1692,20 @@ func (s *Service) CountUnacknowledgedOrders(ctx context.Context, branchID *uuid.
 // ---------------------------------------------------------------------
 // Payment Service (Midtrans Integration + Double Payment Guard)
 // ---------------------------------------------------------------------
+
+// isReusableIdempotentPayment reports whether a stored payment row can still be
+// safely returned on an idempotency replay. Expired or cancelled Snap sessions
+// must NOT be returned verbatim, otherwise retries hand back a dead link.
+func isReusableIdempotentPayment(p *model.Payment, now time.Time) bool {
+	if p == nil {
+		return false
+	}
+	if p.Status == "settlement" {
+		return true
+	}
+	return p.Status == "pending" && now.Before(p.ExpiresAt)
+}
+
 func (s *Service) CreatePayment(ctx context.Context, req *dto.CreatePaymentRequest) (*model.Payment, error) {
 	switch req.PaymentMethod {
 	case "qris", "gopay", "shopeepay", "snap", "midtrans", "":
@@ -1702,8 +1716,9 @@ func (s *Service) CreatePayment(ctx context.Context, req *dto.CreatePaymentReque
 		req.PaymentMethod = "snap"
 	}
 
-	// Replaying the same Idempotency-Key returns the original payment rather
-	// than charging twice.
+	// Replaying the same Idempotency-Key returns the original payment only if
+	// it is settled or still an active (unexpired) session on a pending order.
+	// Expired/cancelled attempts fall through so a fresh Snap session is created.
 	existing, err := s.repo.FindPaymentByIdempotencyKey(ctx, req.IdempotencyKey)
 	if err != nil {
 		return nil, err
@@ -1712,7 +1727,18 @@ func (s *Service) CreatePayment(ctx context.Context, req *dto.CreatePaymentReque
 		if existing.OrderID != req.OrderID {
 			return nil, apperror.Conflict("Idempotency-Key sudah dipakai untuk pesanan lain")
 		}
-		return existing, nil
+		if existing.Status == "settlement" {
+			return existing, nil
+		}
+		if isReusableIdempotentPayment(existing, time.Now()) {
+			order, oErr := s.repo.FindOrderByID(ctx, req.OrderID)
+			if oErr != nil {
+				return nil, oErr
+			}
+			if order != nil && order.Status == "pending" {
+				return existing, nil
+			}
+		}
 	}
 
 	tx, err := s.repo.DB().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
@@ -1737,7 +1763,9 @@ func (s *Service) CreatePayment(ctx context.Context, req *dto.CreatePaymentReque
 		if existing.OrderID != req.OrderID {
 			return nil, apperror.Conflict("Idempotency-Key sudah dipakai untuk pesanan lain")
 		}
-		return existing, nil
+		if existing.Status == "settlement" {
+			return existing, nil
+		}
 	}
 
 	order, err := s.repo.FindOrderByID(ctx, req.OrderID)
@@ -1749,6 +1777,9 @@ func (s *Service) CreatePayment(ctx context.Context, req *dto.CreatePaymentReque
 	}
 	if order.Status != "pending" {
 		return nil, apperror.ErrOrderNotPayable
+	}
+	if existing != nil && isReusableIdempotentPayment(existing, time.Now()) {
+		return existing, nil
 	}
 
 	// Guard: prevent opening or reusing a payment session if a delivery or
@@ -1940,7 +1971,7 @@ func (s *Service) retirePaymentAttempt(ctx context.Context, p *model.Payment) er
 func (s *Service) expireMidtransSession(ctx context.Context, midtransOrderID string) error {
 	payload, err := s.midtransPost(ctx, midtransOrderID, "expire", nil, 10*time.Second)
 	if err != nil {
-		if code, _ := payload["status_code"].(string); code == "404" {
+		if code, _ := payload["status_code"].(string); code == "404" || code == "407" {
 			return nil
 		}
 		return err

@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"testing"
 	"time"
+
+	"github.com/ericanthonywu/maremereso-olga/backend/internal/model"
 )
 
 func TestVerifyMidtransSignature(t *testing.T) {
@@ -187,6 +189,32 @@ func TestDeterminePaymentStatus(t *testing.T) {
 				if paidAt != nil {
 					t.Errorf("determinePaymentStatus() paidAt = %v, want nil", paidAt)
 				}
+			}
+		})
+	}
+}
+
+func TestIsReusableIdempotentPayment(t *testing.T) {
+	now := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name    string
+		payment *model.Payment
+		want    bool
+	}{
+		{name: "nil payment", payment: nil, want: false},
+		{name: "settled payment", payment: &model.Payment{Status: "settlement", ExpiresAt: now.Add(-time.Hour)}, want: true},
+		{name: "unexpired pending payment", payment: &model.Payment{Status: "pending", ExpiresAt: now.Add(5 * time.Minute)}, want: true},
+		{name: "expired pending payment", payment: &model.Payment{Status: "pending", ExpiresAt: now.Add(-time.Second)}, want: false},
+		{name: "expire status", payment: &model.Payment{Status: "expire", ExpiresAt: now.Add(5 * time.Minute)}, want: false},
+		{name: "cancel status", payment: &model.Payment{Status: "cancel", ExpiresAt: now.Add(5 * time.Minute)}, want: false},
+		{name: "refund status", payment: &model.Payment{Status: "refund", ExpiresAt: now.Add(5 * time.Minute)}, want: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isReusableIdempotentPayment(tc.payment, now); got != tc.want {
+				t.Errorf("isReusableIdempotentPayment() = %v, want %v", got, tc.want)
 			}
 		})
 	}

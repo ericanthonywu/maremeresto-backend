@@ -1246,6 +1246,10 @@ func (r *Repository) listOrders(ctx context.Context, f orderFilter, limit, offse
 			args = append(args, status)
 			idx++
 		}
+	} else if f.UserID == nil {
+		// Admin "Semua" view excludes cancelled orders so spam cancellations
+		// stay isolated in the dedicated "Dibatalkan" tab.
+		baseQuery += " AND o.status != 'cancelled'"
 	}
 	if dateClause, dateArgs, nextIdx := buildOrderDateClause(f.DateFrom, f.DateTo, f.IncludeActive, idx); dateClause != "" {
 		baseQuery += " AND " + dateClause
