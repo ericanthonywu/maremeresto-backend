@@ -79,24 +79,11 @@ func RoadDistanceKm(lat1, lon1, lat2, lon2 float64) float64 {
 	return math.Round(d*10) / 10
 }
 
-// DeliveryFee applies the fixed delivery policy used by every outlet. This is
-// the ONE place the fee is derived: quotes and order creation therefore always
-// agree. The subtotal and settings stay in the signature for compatibility
-// with callers, but delivery pricing is intentionally no longer editable per
-// branch.
-func DeliveryFee(_ *model.BranchSettings, distanceKm float64, _ int, orderType string) int {
-	if orderType == "pickup" {
-		return 0
-	}
-
-	switch {
-	case distanceKm <= 1:
-		return 0
-	case distanceKm <= 5:
-		return 8000
-	default:
-		return 12000
-	}
+// DeliveryFee returns 0 because delivery fees are no longer charged by the
+// application (customers pay shipping directly to the courier / COD unless
+// Biteship live rates are enabled).
+func DeliveryFee(_ *model.BranchSettings, _ float64, _ int, _ string) int {
+	return 0
 }
 
 // EtaMinutes estimates door-to-door time including preparation.
