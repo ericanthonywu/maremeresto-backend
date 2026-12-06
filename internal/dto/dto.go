@@ -79,6 +79,11 @@ type AuthResponse struct {
 	User  UserSummary `json:"user"`
 }
 
+type CustomerLookupResponse struct {
+	Found bool   `json:"found"`
+	Name  string `json:"name,omitempty"`
+}
+
 type UserSummary struct {
 	ID       uuid.UUID  `json:"id"`
 	Name     string     `json:"name"`

@@ -84,6 +84,7 @@ func registerRESTRoutes(
 
 	r.Group(func(limited chi.Router) {
 		limited.Use(authLimiter.Middleware)
+		limited.Get("/api/v1/auth/customer-lookup", ctrl.CustomerPhoneLookup)
 		limited.Post("/api/v1/auth/customer-login", ctrl.CustomerPhoneLogin)
 		limited.Post("/api/v1/auth/admin-login", ctrl.AdminLogin)
 	})

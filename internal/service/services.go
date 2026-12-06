@@ -149,6 +149,24 @@ func (s *Service) CanAccessOrder(claims *middleware.JWTClaims, order *model.Orde
 // ---------------------------------------------------------------------
 // Auth Service
 // ---------------------------------------------------------------------
+func (s *Service) LookupCustomerByPhone(ctx context.Context, rawPhone string) (*dto.CustomerLookupResponse, error) {
+	normalizedPhone, err := dto.NormalizeIndonesianPhone(rawPhone)
+	if err != nil {
+		return nil, err
+	}
+	user, err := s.repo.FindUserByPhone(ctx, normalizedPhone)
+	if err != nil {
+		return nil, err
+	}
+	if user == nil || user.Role != "customer" {
+		return &dto.CustomerLookupResponse{Found: false}, nil
+	}
+	return &dto.CustomerLookupResponse{
+		Found: true,
+		Name:  user.Name,
+	}, nil
+}
+
 func (s *Service) CustomerLogin(ctx context.Context, rawPhone, name string) (*dto.AuthResponse, error) {
 	name = strings.TrimSpace(name)
 	if len(name) < 2 || len(name) > 100 {

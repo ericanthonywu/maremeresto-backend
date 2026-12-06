@@ -119,6 +119,16 @@ func actor(r *http.Request) *middleware.JWTClaims {
 // Auth
 // ---------------------------------------------------------------------
 
+func (c *Controller) CustomerPhoneLookup(w http.ResponseWriter, r *http.Request) {
+	phone := r.URL.Query().Get("phone")
+	resp, err := c.svc.LookupCustomerByPhone(r.Context(), phone)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	ok(w, resp)
+}
+
 func (c *Controller) CustomerPhoneLogin(w http.ResponseWriter, r *http.Request) {
 	var req dto.CustomerPhoneLoginRequest
 	if err := decode(w, r, &req); err != nil {
