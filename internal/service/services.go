@@ -2675,10 +2675,29 @@ func (s *Service) UploadAndCompressImage(fileHeader *multipart.FileHeader) (stri
 // Analytics Service
 // ---------------------------------------------------------------------
 
-// GetDashboardStats returns today's figures. A nil branchID means the whole
-// network, which only the owner may request.
-func (s *Service) GetDashboardStats(ctx context.Context, branchID *uuid.UUID) (*dto.DashboardStats, error) {
-	return s.repo.GetDashboardStats(ctx, branchID, OutletLocation)
+// GetDashboardStats returns figures for the requested period (default: today).
+// A nil branchID means the whole network, which only the owner may request.
+func (s *Service) GetDashboardStats(ctx context.Context, branchID *uuid.UUID, period string) (*dto.DashboardStats, error) {
+	stats, err := s.repo.GetDashboardStats(ctx, branchID, period, OutletLocation)
+	if err != nil {
+		return nil, err
+	}
+	if len(stats.Branches) > 0 {
+		settings, err := s.repo.ListSettingsByBranch(ctx)
+		if err == nil {
+			now := time.Now()
+			for i := range stats.Branches {
+				set, ok := settings[stats.Branches[i].BranchID]
+				if !ok {
+					stats.Branches[i].IsOpenNow = stats.Branches[i].IsOpen
+					continue
+				}
+				stats.Branches[i].IsOpenNow = stats.Branches[i].IsOpen && IsWithinOperatingHours(set.OperatingHours, now)
+				stats.Branches[i].TodayHours = FormatOperatingHours(set.OperatingHours, now)
+			}
+		}
+	}
+	return stats, nil
 }
 
 // ---------------------------------------------------------------------
@@ -2769,6 +2788,6 @@ func (s *Service) RecordVisit(ctx context.Context, req dto.RecordVisitRequest, u
 	return s.repo.RecordVisit(ctx, req, userAgent)
 }
 
-func (s *Service) GetTrafficAnalytics(ctx context.Context, days int) (*dto.TrafficAnalyticsResponse, error) {
-	return s.repo.GetTrafficAnalytics(ctx, days)
+func (s *Service) GetTrafficAnalytics(ctx context.Context, days int, branchID *uuid.UUID) (*dto.TrafficAnalyticsResponse, error) {
+	return s.repo.GetTrafficAnalytics(ctx, days, branchID)
 }

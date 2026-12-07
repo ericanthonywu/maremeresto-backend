@@ -791,30 +791,101 @@ type GeocodeResult struct {
 // ---------------------------------------------------------------------
 
 type HourlySalesPoint struct {
-	Hour    string `json:"hour"`
-	Orders  int    `json:"orders"`
-	Revenue int    `json:"revenue"`
+	Hour     string `json:"hour"`
+	Orders   int    `json:"orders"`
+	Revenue  int    `json:"revenue"`
+	NetSales int    `json:"net_sales"`
+}
+
+type SalesSeriesPoint struct {
+	Label    string `json:"label"`
+	Key      string `json:"key"`
+	Orders   int    `json:"orders"`
+	Revenue  int    `json:"revenue"`
+	NetSales int    `json:"net_sales"`
+}
+
+type OrderTypeStat struct {
+	Orders   int `json:"orders"`
+	Revenue  int `json:"revenue"`
+	NetSales int `json:"net_sales"`
+}
+
+type OrderTypeBreakdown struct {
+	Delivery          OrderTypeStat `json:"delivery"`
+	Pickup            OrderTypeStat `json:"pickup"`
+	Scheduled         OrderTypeStat `json:"scheduled"`
+	ScheduledToday    int           `json:"scheduled_today"`
+	ScheduledTomorrow int           `json:"scheduled_tomorrow"`
+	ScheduledUpcoming int           `json:"scheduled_upcoming"`
+}
+
+type TopMenuItemStat struct {
+	ItemName    string `json:"item_name"`
+	Quantity    int    `json:"quantity"`
+	Revenue     int    `json:"revenue"`
+	OrdersCount int    `json:"orders_count"`
+}
+
+type DashboardRecentOrder struct {
+	ID           uuid.UUID  `json:"id"`
+	OrderNumber  string     `json:"order_number"`
+	BranchID     uuid.UUID  `json:"branch_id"`
+	BranchName   string     `json:"branch_name"`
+	CustomerName string     `json:"customer_name"`
+	OrderType    string     `json:"order_type"`
+	Status       string     `json:"status"`
+	GrandTotal   int        `json:"grand_total"`
+	ScheduledAt  *time.Time `json:"scheduled_at,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
 }
 
 type BranchSalesPoint struct {
-	BranchID   uuid.UUID `json:"branch_id"`
-	BranchName string    `json:"branch_name"`
-	Orders     int       `json:"orders"`
-	Revenue    int       `json:"revenue"`
+	BranchID             uuid.UUID `json:"branch_id"`
+	BranchName           string    `json:"branch_name"`
+	BranchSlug           string    `json:"branch_slug"`
+	IsOpen               bool      `json:"is_open"`
+	IsOpenNow            bool      `json:"is_open_now"`
+	TodayHours           string    `json:"today_hours,omitempty"`
+	Orders               int       `json:"orders"`
+	Revenue              int       `json:"revenue"`
+	NetSales             int       `json:"net_sales"`
+	AvgOrder             int       `json:"avg_order"`
+	PendingOrders        int       `json:"pending_orders"`
+	CancelledOrders      int       `json:"cancelled_orders"`
+	UnavailableMenuCount int       `json:"unavailable_menu_count"`
 }
 
 type DashboardStats struct {
-	TotalOrders      int                `json:"total_orders"`
-	TotalRevenue     int                `json:"total_revenue"`
-	AvgOrder         int                `json:"avg_order"`
-	PendingOrders    int                `json:"pending_orders"`
-	CompletedOrders  int                `json:"completed_orders"`
-	CancelledOrders  int                `json:"cancelled_orders"`
-	OrdersDeltaPct   *float64           `json:"orders_delta_pct"`
-	RevenueDeltaPct  *float64           `json:"revenue_delta_pct"`
-	Hourly           []HourlySalesPoint `json:"hourly"`
-	Branches         []BranchSalesPoint `json:"branches,omitempty"`
-	UnacknowledgedID []uuid.UUID        `json:"-"`
+	Period               string                 `json:"period"`
+	Granularity          string                 `json:"granularity"`
+	ComparisonLabel      string                 `json:"comparison_label"`
+	From                 string                 `json:"from"`
+	To                   string                 `json:"to"`
+	TotalOrders          int                    `json:"total_orders"`
+	TotalRevenue         int                    `json:"total_revenue"`
+	NetSales             int                    `json:"net_sales"`
+	DeliveryFeeTotal     int                    `json:"delivery_fee_total"`
+	ServiceFeeTotal      int                    `json:"service_fee_total"`
+	DiscountTotal        int                    `json:"discount_total"`
+	AvgOrder             int                    `json:"avg_order"`
+	AvgNetOrder          int                    `json:"avg_net_order"`
+	PendingOrders        int                    `json:"pending_orders"`
+	UnpaidOrders         int                    `json:"unpaid_orders"`
+	CompletedOrders      int                    `json:"completed_orders"`
+	CancelledOrders      int                    `json:"cancelled_orders"`
+	RefundedOrders       int                    `json:"refunded_orders"`
+	UnavailableMenuCount int                    `json:"unavailable_menu_count"`
+	OrdersDeltaPct       *float64               `json:"orders_delta_pct"`
+	RevenueDeltaPct      *float64               `json:"revenue_delta_pct"`
+	NetSalesDeltaPct     *float64               `json:"net_sales_delta_pct"`
+	Hourly               []HourlySalesPoint     `json:"hourly"`
+	Series               []SalesSeriesPoint     `json:"series"`
+	OrderTypes           OrderTypeBreakdown     `json:"order_types"`
+	TopItems             []TopMenuItemStat      `json:"top_items"`
+	RecentOrders         []DashboardRecentOrder `json:"recent_orders"`
+	Branches             []BranchSalesPoint     `json:"branches,omitempty"`
+	UnacknowledgedID     []uuid.UUID            `json:"-"`
 }
 
 type ChangePasswordRequest struct {
@@ -990,14 +1061,17 @@ type TrafficDailyPoint struct {
 }
 
 type TrafficAnalyticsResponse struct {
-	Days             int                   `json:"days"`
-	TotalVisits      int                   `json:"total_visits"`
-	UniqueVisitors   int                   `json:"unique_visitors"`
-	QRVisits         int                   `json:"qr_visits"`
-	QRUniqueVisitors int                   `json:"qr_unique_visitors"`
-	QROrders         int                   `json:"qr_orders"`
-	QRRevenue        int64                 `json:"qr_revenue"`
-	TotalOrders      int                   `json:"total_orders"`
+	Days             int                 `json:"days"`
+	BranchScoped     bool                `json:"branch_scoped"`
+	BranchName       string              `json:"branch_name,omitempty"`
+	BranchSlug       string              `json:"branch_slug,omitempty"`
+	TotalVisits      int                 `json:"total_visits"`
+	UniqueVisitors   int                 `json:"unique_visitors"`
+	QRVisits         int                 `json:"qr_visits"`
+	QRUniqueVisitors int                 `json:"qr_unique_visitors"`
+	QROrders         int                 `json:"qr_orders"`
+	QRRevenue        int64               `json:"qr_revenue"`
+	TotalOrders      int                 `json:"total_orders"`
 	Sources          []TrafficSourceStat `json:"sources"`
 	Daily            []TrafficDailyPoint `json:"daily"`
 }

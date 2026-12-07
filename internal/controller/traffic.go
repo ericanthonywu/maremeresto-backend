@@ -7,6 +7,7 @@ import (
 
 	"github.com/ericanthonywu/maremereso-olga/backend/internal/apperror"
 	"github.com/ericanthonywu/maremereso-olga/backend/internal/dto"
+	"github.com/ericanthonywu/maremereso-olga/backend/internal/service"
 )
 
 func trimLimit(s string, maxLen int) string {
@@ -50,7 +51,17 @@ func (c *Controller) TrafficAnalytics(w http.ResponseWriter, r *http.Request) {
 	if d, err := strconv.Atoi(r.URL.Query().Get("days")); err == nil && d > 0 && d <= 365 {
 		days = d
 	}
-	res, err := c.svc.GetTrafficAnalytics(r.Context(), days)
+	requested, err := queryUUID(r, "branch_id")
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	branchID, err := service.ResolveBranchScope(actor(r), requested)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	res, err := c.svc.GetTrafficAnalytics(r.Context(), days, branchID)
 	if err != nil {
 		writeError(w, r, err)
 		return

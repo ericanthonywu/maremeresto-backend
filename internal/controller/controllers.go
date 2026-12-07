@@ -1256,8 +1256,9 @@ func (c *Controller) BranchDashboard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, apperror.Invalid("parameter branch_id wajib diisi untuk akun owner"))
 		return
 	}
+	period := strings.TrimSpace(r.URL.Query().Get("period"))
 
-	stats, err := c.svc.GetDashboardStats(r.Context(), branchID)
+	stats, err := c.svc.GetDashboardStats(r.Context(), branchID, period)
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -1272,8 +1273,9 @@ func (c *Controller) OwnerDashboard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
+	period := strings.TrimSpace(r.URL.Query().Get("period"))
 
-	stats, err := c.svc.GetDashboardStats(r.Context(), branchID)
+	stats, err := c.svc.GetDashboardStats(r.Context(), branchID, period)
 	if err != nil {
 		writeError(w, r, err)
 		return
