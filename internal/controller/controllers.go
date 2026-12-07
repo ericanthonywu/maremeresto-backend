@@ -659,11 +659,13 @@ func (c *Controller) ListOrders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	includeActive := r.URL.Query().Get("include_active") == "1" || r.URL.Query().Get("include_active") == "true"
+	orderType := r.URL.Query().Get("order_type")
 
 	limit, offset := paging(r)
 	orders, total, err := c.svc.ListOrders(
 		r.Context(), branchID,
 		r.URL.Query().Get("status"),
+		orderType,
 		r.URL.Query().Get("search"),
 		dateFrom, dateTo, includeActive,
 		limit, offset,
@@ -678,7 +680,7 @@ func (c *Controller) ListOrders(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	statusCounts, err := c.svc.CountOrdersByStatus(r.Context(), branchID, dateFrom, dateTo, includeActive)
+	statusCounts, err := c.svc.CountOrdersByStatus(r.Context(), branchID, orderType, dateFrom, dateTo, includeActive)
 	if err != nil {
 		writeError(w, r, err)
 		return

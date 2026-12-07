@@ -1116,10 +1116,11 @@ func (r *Repository) ListOrdersForCustomer(ctx context.Context, userID uuid.UUID
 	return r.listOrders(ctx, orderFilter{UserID: &userID}, limit, offset)
 }
 
-func (r *Repository) ListOrders(ctx context.Context, branchID *uuid.UUID, status string, search string, dateFrom, dateTo *time.Time, includeActive bool, limit, offset int) ([]model.Order, int, error) {
+func (r *Repository) ListOrders(ctx context.Context, branchID *uuid.UUID, status, orderType, search string, dateFrom, dateTo *time.Time, includeActive bool, limit, offset int) ([]model.Order, int, error) {
 	return r.listOrders(ctx, orderFilter{
 		BranchID:      branchID,
 		Status:        status,
+		OrderType:     orderType,
 		Search:        search,
 		DateFrom:      dateFrom,
 		DateTo:        dateTo,
@@ -1130,8 +1131,8 @@ func (r *Repository) ListOrders(ctx context.Context, branchID *uuid.UUID, status
 // CountOrdersByStatus supplies the badges on the admin status filters. It is
 // deliberately independent of the currently selected status/search term so
 // staff can see where work is waiting before switching tabs, while respecting
-// the active date filter.
-func (r *Repository) CountOrdersByStatus(ctx context.Context, branchID *uuid.UUID, dateFrom, dateTo *time.Time, includeActive bool) (map[string]int, error) {
+// the active date and order type filter.
+func (r *Repository) CountOrdersByStatus(ctx context.Context, branchID *uuid.UUID, orderType string, dateFrom, dateTo *time.Time, includeActive bool) (map[string]int, error) {
 	query := `SELECT o.status, COUNT(*) FROM orders o WHERE o.status != 'pending'`
 	args := []any{}
 	idx := 1
@@ -1139,6 +1140,11 @@ func (r *Repository) CountOrdersByStatus(ctx context.Context, branchID *uuid.UUI
 	if branchID != nil {
 		query += fmt.Sprintf(` AND o.branch_id = $%d`, idx)
 		args = append(args, *branchID)
+		idx++
+	}
+	if normType := normalizeOrderTypeFilter(orderType); normType != "" {
+		query += fmt.Sprintf(` AND o.order_type = $%d`, idx)
+		args = append(args, normType)
 		idx++
 	}
 	dateClause, dateArgs, nextIdx := buildOrderDateClause(dateFrom, dateTo, includeActive, idx)
@@ -1171,10 +1177,20 @@ type orderFilter struct {
 	BranchID      *uuid.UUID
 	UserID        *uuid.UUID
 	Status        string
+	OrderType     string
 	Search        string
 	DateFrom      *time.Time
 	DateTo        *time.Time
 	IncludeActive bool
+}
+
+func normalizeOrderTypeFilter(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "delivery", "pickup", "scheduled":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return ""
+	}
 }
 
 func buildOrderDateClause(dateFrom, dateTo *time.Time, includeActive bool, startIdx int) (string, []any, int) {
@@ -1238,9 +1254,16 @@ func (r *Repository) listOrders(ctx context.Context, f orderFilter, limit, offse
 		// Admin orders list: do not include unpaid pending orders under any circumstances
 		baseQuery += " AND o.status != 'pending'"
 	}
+	if normType := normalizeOrderTypeFilter(f.OrderType); normType != "" {
+		baseQuery += fmt.Sprintf(" AND o.order_type = $%d", idx)
+		args = append(args, normType)
+		idx++
+	}
 	if status != "" && status != "all" {
 		if f.UserID == nil && status == "pending" {
 			baseQuery += " AND 1=0"
+		} else if f.UserID == nil && status == "active" {
+			baseQuery += " AND o.status IN " + activePendingStatuses
 		} else {
 			baseQuery += fmt.Sprintf(" AND o.status = $%d", idx)
 			args = append(args, status)

@@ -10,6 +10,7 @@ import (
 	"github.com/ericanthonywu/maremereso-olga/backend/internal/dto"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"golang.org/x/sync/errgroup"
 )
 
 // validOrderStatuses counts only paid/fulfilled orders (excluding unpaid
@@ -18,7 +19,7 @@ import (
 const validOrderStatuses = `('accepted','preparing','ready','on_the_way','picked_up','delivered','completed')`
 
 // activePendingStatuses represents paid orders currently awaiting action or
-// fulfillment by outlet staff — matching /orders?status=accepted.
+// fulfillment by outlet staff — matching /orders?status=active.
 const activePendingStatuses = `('accepted','preparing','ready','on_the_way')`
 
 var idShortMonths = [...]string{
@@ -118,6 +119,10 @@ func (r *Repository) GetDashboardStats(ctx context.Context, branchID *uuid.UUID,
 			COALESCE(SUM(service_fee) FILTER (WHERE created_at >= $2 AND created_at < $3 AND status IN %[1]s), 0)::int,
 			COALESCE(SUM(discount) FILTER (WHERE created_at >= $2 AND created_at < $3 AND status IN %[1]s), 0)::int,
 			COUNT(*) FILTER (WHERE status IN %[2]s)::int,
+			COUNT(*) FILTER (WHERE status = 'accepted')::int,
+			COUNT(*) FILTER (WHERE status = 'preparing')::int,
+			COUNT(*) FILTER (WHERE status = 'ready')::int,
+			COUNT(*) FILTER (WHERE status = 'on_the_way')::int,
 			COUNT(*) FILTER (WHERE created_at >= $2 AND created_at < $3 AND status = 'pending')::int,
 			COUNT(*) FILTER (WHERE created_at >= $2 AND created_at < $3 AND status = 'completed')::int,
 			COUNT(*) FILTER (WHERE created_at >= $2 AND created_at < $3 AND status IN ('cancelled','rejected'))::int,
@@ -141,89 +146,120 @@ func (r *Repository) GetDashboardStats(ctx context.Context, branchID *uuid.UUID,
 		RecentOrders:    []dto.DashboardRecentOrder{},
 	}
 
-	var prevOrders, prevRevenue, prevNetSales int
-	err := r.db.QueryRow(ctx, summary, branchID, from, to, prevFrom, prevTo).Scan(
-		&stats.TotalOrders, &stats.TotalRevenue, &stats.NetSales,
-		&stats.DeliveryFeeTotal, &stats.ServiceFeeTotal, &stats.DiscountTotal,
-		&stats.PendingOrders, &stats.UnpaidOrders,
-		&stats.CompletedOrders, &stats.CancelledOrders, &stats.RefundedOrders,
-		&prevOrders, &prevRevenue, &prevNetSales,
-	)
-	if err != nil {
-		return nil, err
-	}
+	g, gctx := errgroup.WithContext(ctx)
 
-	if stats.TotalOrders > 0 {
-		stats.AvgOrder = stats.TotalRevenue / stats.TotalOrders
-		stats.AvgNetOrder = stats.NetSales / stats.TotalOrders
-	}
-	stats.OrdersDeltaPct = pctDelta(stats.TotalOrders, prevOrders)
-	stats.RevenueDeltaPct = pctDelta(stats.TotalRevenue, prevRevenue)
-	stats.NetSalesDeltaPct = pctDelta(stats.NetSales, prevNetSales)
+	g.Go(func() error {
+		var prevOrders, prevRevenue, prevNetSales int
+		err := r.db.QueryRow(gctx, summary, branchID, from, to, prevFrom, prevTo).Scan(
+			&stats.TotalOrders, &stats.TotalRevenue, &stats.NetSales,
+			&stats.DeliveryFeeTotal, &stats.ServiceFeeTotal, &stats.DiscountTotal,
+			&stats.PendingOrders,
+			&stats.ActiveQueue.Accepted, &stats.ActiveQueue.Preparing,
+			&stats.ActiveQueue.Ready, &stats.ActiveQueue.OnTheWay,
+			&stats.UnpaidOrders,
+			&stats.CompletedOrders, &stats.CancelledOrders, &stats.RefundedOrders,
+			&prevOrders, &prevRevenue, &prevNetSales,
+		)
+		if err != nil {
+			return err
+		}
+		if stats.TotalOrders > 0 {
+			stats.AvgOrder = stats.TotalRevenue / stats.TotalOrders
+			stats.AvgNetOrder = stats.NetSales / stats.TotalOrders
+		}
+		prevAvgOrder := 0
+		if prevOrders > 0 {
+			prevAvgOrder = prevRevenue / prevOrders
+		}
+		stats.OrdersDeltaPct = pctDelta(stats.TotalOrders, prevOrders)
+		stats.RevenueDeltaPct = pctDelta(stats.TotalRevenue, prevRevenue)
+		stats.NetSalesDeltaPct = pctDelta(stats.NetSales, prevNetSales)
+		stats.AvgOrderDeltaPct = pctDelta(stats.AvgOrder, prevAvgOrder)
+		return nil
+	})
 
 	// Unavailable menu count for operational visibility.
-	if err := r.db.QueryRow(ctx, `
-		SELECT COUNT(*)::int
-		FROM menu_items
-		WHERE is_available = false
-		  AND ($1::uuid IS NULL OR branch_id = $1)
-	`, branchID).Scan(&stats.UnavailableMenuCount); err != nil {
-		return nil, err
-	}
+	g.Go(func() error {
+		return r.db.QueryRow(gctx, `
+			SELECT COUNT(*)::int
+			FROM menu_items
+			WHERE is_available = false
+			  AND ($1::uuid IS NULL OR branch_id = $1)
+		`, branchID).Scan(&stats.UnavailableMenuCount)
+	})
 
 	// Order type breakdown + live scheduled pre-order counts.
-	ot, err := r.orderTypeBreakdown(ctx, branchID, from, to, todayStart, tomorrowStart)
-	if err != nil {
-		return nil, err
-	}
-	stats.OrderTypes = ot
+	g.Go(func() error {
+		ot, err := r.orderTypeBreakdown(gctx, branchID, from, to, todayStart, tomorrowStart)
+		if err != nil {
+			return err
+		}
+		stats.OrderTypes = ot
+		return nil
+	})
 
 	// Trend series: hourly for single-day periods, daily for multi-day periods.
-	if granularity == "hourly" {
-		hourly, err := r.hourlySales(ctx, branchID, from, to, loc, normPeriod == "today")
-		if err != nil {
-			return nil, err
+	g.Go(func() error {
+		if granularity == "hourly" {
+			hourly, err := r.hourlySales(gctx, branchID, from, to, loc, normPeriod == "today")
+			if err != nil {
+				return err
+			}
+			stats.Hourly = hourly
+			series := make([]dto.SalesSeriesPoint, 0, len(hourly))
+			for _, h := range hourly {
+				series = append(series, dto.SalesSeriesPoint{
+					Label:    h.Hour,
+					Key:      h.Hour,
+					Orders:   h.Orders,
+					Revenue:  h.Revenue,
+					NetSales: h.NetSales,
+				})
+			}
+			stats.Series = series
+			return nil
 		}
-		stats.Hourly = hourly
-		series := make([]dto.SalesSeriesPoint, 0, len(hourly))
-		for _, h := range hourly {
-			series = append(series, dto.SalesSeriesPoint{
-				Label:    h.Hour,
-				Key:      h.Hour,
-				Orders:   h.Orders,
-				Revenue:  h.Revenue,
-				NetSales: h.NetSales,
-			})
+		series, err := r.dailySales(gctx, branchID, from, to, loc)
+		if err != nil {
+			return err
 		}
 		stats.Series = series
-	} else {
-		series, err := r.dailySales(ctx, branchID, from, to, loc)
-		if err != nil {
-			return nil, err
-		}
-		stats.Series = series
-	}
+		return nil
+	})
 
 	// Top selling menu items in the active period.
-	topItems, err := r.topMenuItems(ctx, branchID, from, to, 8)
-	if err != nil {
-		return nil, err
-	}
-	stats.TopItems = topItems
+	g.Go(func() error {
+		topItems, err := r.topMenuItems(gctx, branchID, from, to, 8)
+		if err != nil {
+			return err
+		}
+		stats.TopItems = topItems
+		return nil
+	})
 
 	// Recent valid orders (waiting orders prioritized first).
-	recentOrders, err := r.recentDashboardOrders(ctx, branchID, 6)
-	if err != nil {
-		return nil, err
-	}
-	stats.RecentOrders = recentOrders
+	g.Go(func() error {
+		recentOrders, err := r.recentDashboardOrders(gctx, branchID, 6)
+		if err != nil {
+			return err
+		}
+		stats.RecentOrders = recentOrders
+		return nil
+	})
 
 	if branchID == nil {
-		branches, err := r.branchBreakdown(ctx, from, to)
-		if err != nil {
-			return nil, err
-		}
-		stats.Branches = branches
+		g.Go(func() error {
+			branches, err := r.branchBreakdown(gctx, from, to)
+			if err != nil {
+				return err
+			}
+			stats.Branches = branches
+			return nil
+		})
+	}
+
+	if err := g.Wait(); err != nil {
+		return nil, err
 	}
 
 	return &stats, nil
@@ -548,16 +584,19 @@ func (r *Repository) RecordVisit(ctx context.Context, req dto.RecordVisitRequest
 	return nil
 }
 
-func (r *Repository) GetTrafficAnalytics(ctx context.Context, days int, branchID *uuid.UUID) (*dto.TrafficAnalyticsResponse, error) {
+func (r *Repository) GetTrafficAnalytics(ctx context.Context, days int, branchID *uuid.UUID, loc *time.Location) (*dto.TrafficAnalyticsResponse, error) {
 	if days <= 0 || days > 365 {
 		days = 30
 	}
-
-	wib, err := time.LoadLocation("Asia/Jakarta")
-	if err != nil {
-		wib = time.FixedZone("WIB", 7*3600)
+	if loc == nil {
+		wib, err := time.LoadLocation("Asia/Jakarta")
+		if err != nil {
+			wib = time.FixedZone("WIB", 7*3600)
+		}
+		loc = wib
 	}
-	todayStart, _, _ := dayBounds(wib, time.Now())
+
+	todayStart, _, _ := dayBounds(loc, time.Now().In(loc))
 	since := todayStart.AddDate(0, 0, -(days - 1))
 
 	out := &dto.TrafficAnalyticsResponse{
@@ -585,136 +624,157 @@ func (r *Repository) GetTrafficAnalytics(ctx context.Context, days int, branchID
 		}
 	}
 
-	err = r.db.QueryRow(ctx, `
-		SELECT
-			COUNT(*)::int,
-			COUNT(DISTINCT visitor_id)::int,
-			COUNT(*) FILTER (WHERE utm_source = 'qr')::int,
-			COUNT(DISTINCT visitor_id) FILTER (WHERE utm_source = 'qr')::int
-		FROM traffic_events
-		WHERE created_at >= $1
-		  AND ($2::text IS NULL OR branch_slug = $2)
-	`, since, branchSlug).Scan(&out.TotalVisits, &out.UniqueVisitors, &out.QRVisits, &out.QRUniqueVisitors)
-	if err != nil {
-		return nil, fmt.Errorf("traffic summary: %w", err)
-	}
+	g, gctx := errgroup.WithContext(ctx)
 
-	orderSummaryQuery := fmt.Sprintf(`
-		SELECT
-			COUNT(*)::int,
-			COUNT(*) FILTER (WHERE utm_source = 'qr')::int,
-			COALESCE(SUM(grand_total) FILTER (WHERE utm_source = 'qr'), 0)::bigint
-		FROM orders
-		WHERE created_at >= $1
-		  AND status IN %s
-		  AND ($2::uuid IS NULL OR branch_id = $2)
-	`, validOrderStatuses)
-	err = r.db.QueryRow(ctx, orderSummaryQuery, since, branchID).Scan(&out.TotalOrders, &out.QROrders, &out.QRRevenue)
-	if err != nil {
-		return nil, fmt.Errorf("traffic order summary: %w", err)
-	}
-
-	sourcesQuery := fmt.Sprintf(`
-		WITH visit_agg AS (
+	g.Go(func() error {
+		err := r.db.QueryRow(gctx, `
 			SELECT
-				COALESCE(NULLIF(utm_source, ''), 'direct') AS source,
-				COALESCE(NULLIF(utm_medium, ''), '-') AS medium,
-				COUNT(*)::int AS visits,
-				COUNT(DISTINCT visitor_id)::int AS unique_visitors
+				COUNT(*)::int,
+				COUNT(DISTINCT visitor_id)::int,
+				COUNT(*) FILTER (WHERE utm_source = 'qr')::int,
+				COUNT(DISTINCT visitor_id) FILTER (WHERE utm_source = 'qr')::int
 			FROM traffic_events
 			WHERE created_at >= $1
 			  AND ($2::text IS NULL OR branch_slug = $2)
-			GROUP BY 1, 2
-		),
-		order_agg AS (
-			SELECT
-				COALESCE(NULLIF(utm_source, ''), 'direct') AS source,
-				COALESCE(NULLIF(utm_medium, ''), '-') AS medium,
-				COUNT(*)::int AS orders,
-				COALESCE(SUM(grand_total), 0)::bigint AS revenue
-			FROM orders
-			WHERE created_at >= $1
-			  AND status IN %s
-			  AND ($3::uuid IS NULL OR branch_id = $3)
-			GROUP BY 1, 2
-		)
-		SELECT
-			COALESCE(v.source, o.source) AS source,
-			COALESCE(v.medium, o.medium) AS medium,
-			COALESCE(v.visits, 0)::int AS visits,
-			COALESCE(v.unique_visitors, 0)::int AS unique_visitors,
-			COALESCE(o.orders, 0)::int AS orders,
-			COALESCE(o.revenue, 0)::bigint AS revenue
-		FROM visit_agg v
-		FULL OUTER JOIN order_agg o ON v.source = o.source AND v.medium = o.medium
-		ORDER BY visits DESC, orders DESC
-		LIMIT 20
-	`, validOrderStatuses)
-	rows, err := r.db.Query(ctx, sourcesQuery, since, branchSlug, branchID)
-	if err != nil {
-		return nil, fmt.Errorf("traffic sources: %w", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var s dto.TrafficSourceStat
-		if err := rows.Scan(&s.Source, &s.Medium, &s.Visits, &s.UniqueVisitors, &s.Orders, &s.Revenue); err != nil {
-			return nil, fmt.Errorf("scan traffic source: %w", err)
+		`, since, branchSlug).Scan(&out.TotalVisits, &out.UniqueVisitors, &out.QRVisits, &out.QRUniqueVisitors)
+		if err != nil {
+			return fmt.Errorf("traffic summary: %w", err)
 		}
-		out.Sources = append(out.Sources, s)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("traffic sources rows: %w", err)
-	}
+		return nil
+	})
 
-	dailyQuery := fmt.Sprintf(`
-		WITH days AS (
-			SELECT generate_series(
-				($1::timestamptz AT TIME ZONE 'Asia/Jakarta')::date,
-				(NOW() AT TIME ZONE 'Asia/Jakarta')::date,
-				interval '1 day'
-			)::date AS d
-		),
-		v AS (
-			SELECT (created_at AT TIME ZONE 'Asia/Jakarta')::date AS d,
-			       COUNT(*)::int AS visits,
-			       COUNT(*) FILTER (WHERE utm_source = 'qr')::int AS qr_visits
-			FROM traffic_events
-			WHERE created_at >= $1
-			  AND ($2::text IS NULL OR branch_slug = $2)
-			GROUP BY 1
-		),
-		o AS (
-			SELECT (created_at AT TIME ZONE 'Asia/Jakarta')::date AS d,
-			       COUNT(*)::int AS orders
+	g.Go(func() error {
+		orderSummaryQuery := fmt.Sprintf(`
+			SELECT
+				COUNT(*)::int,
+				COUNT(*) FILTER (WHERE utm_source = 'qr')::int,
+				COALESCE(SUM(grand_total) FILTER (WHERE utm_source = 'qr'), 0)::bigint
 			FROM orders
 			WHERE created_at >= $1
 			  AND status IN %s
-			  AND ($3::uuid IS NULL OR branch_id = $3)
-			GROUP BY 1
-		)
-		SELECT to_char(days.d, 'YYYY-MM-DD'),
-		       COALESCE(v.visits, 0)::int,
-		       COALESCE(v.qr_visits, 0)::int,
-		       COALESCE(o.orders, 0)::int
-		FROM days
-		LEFT JOIN v ON v.d = days.d
-		LEFT JOIN o ON o.d = days.d
-		ORDER BY days.d ASC
-	`, validOrderStatuses)
-	dailyRows, err := r.db.Query(ctx, dailyQuery, since, branchSlug, branchID)
-	if err != nil {
-		return nil, fmt.Errorf("traffic daily: %w", err)
-	}
-	defer dailyRows.Close()
-	for dailyRows.Next() {
-		var p dto.TrafficDailyPoint
-		if err := dailyRows.Scan(&p.Date, &p.Visits, &p.QRVisits, &p.Orders); err != nil {
-			return nil, fmt.Errorf("scan traffic daily: %w", err)
+			  AND ($2::uuid IS NULL OR branch_id = $2)
+		`, validOrderStatuses)
+		if err := r.db.QueryRow(gctx, orderSummaryQuery, since, branchID).Scan(&out.TotalOrders, &out.QROrders, &out.QRRevenue); err != nil {
+			return fmt.Errorf("traffic order summary: %w", err)
 		}
-		out.Daily = append(out.Daily, p)
-	}
-	if err := dailyRows.Err(); err != nil {
-		return nil, fmt.Errorf("traffic daily rows: %w", err)
+		return nil
+	})
+
+	g.Go(func() error {
+		sourcesQuery := fmt.Sprintf(`
+			WITH visit_agg AS (
+				SELECT
+					COALESCE(NULLIF(utm_source, ''), 'direct') AS source,
+					COALESCE(NULLIF(utm_medium, ''), '-') AS medium,
+					COUNT(*)::int AS visits,
+					COUNT(DISTINCT visitor_id)::int AS unique_visitors
+				FROM traffic_events
+				WHERE created_at >= $1
+				  AND ($2::text IS NULL OR branch_slug = $2)
+				GROUP BY 1, 2
+			),
+			order_agg AS (
+				SELECT
+					COALESCE(NULLIF(utm_source, ''), 'direct') AS source,
+					COALESCE(NULLIF(utm_medium, ''), '-') AS medium,
+					COUNT(*)::int AS orders,
+					COALESCE(SUM(grand_total), 0)::bigint AS revenue
+				FROM orders
+				WHERE created_at >= $1
+				  AND status IN %s
+				  AND ($3::uuid IS NULL OR branch_id = $3)
+				GROUP BY 1, 2
+			)
+			SELECT
+				COALESCE(v.source, o.source) AS source,
+				COALESCE(v.medium, o.medium) AS medium,
+				COALESCE(v.visits, 0)::int AS visits,
+				COALESCE(v.unique_visitors, 0)::int AS unique_visitors,
+				COALESCE(o.orders, 0)::int AS orders,
+				COALESCE(o.revenue, 0)::bigint AS revenue
+			FROM visit_agg v
+			FULL OUTER JOIN order_agg o ON v.source = o.source AND v.medium = o.medium
+			ORDER BY visits DESC, orders DESC
+			LIMIT 20
+		`, validOrderStatuses)
+		rows, err := r.db.Query(gctx, sourcesQuery, since, branchSlug, branchID)
+		if err != nil {
+			return fmt.Errorf("traffic sources: %w", err)
+		}
+		defer rows.Close()
+		sources := []dto.TrafficSourceStat{}
+		for rows.Next() {
+			var s dto.TrafficSourceStat
+			if err := rows.Scan(&s.Source, &s.Medium, &s.Visits, &s.UniqueVisitors, &s.Orders, &s.Revenue); err != nil {
+				return fmt.Errorf("scan traffic source: %w", err)
+			}
+			sources = append(sources, s)
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("traffic sources rows: %w", err)
+		}
+		out.Sources = sources
+		return nil
+	})
+
+	g.Go(func() error {
+		dailyQuery := fmt.Sprintf(`
+			WITH days AS (
+				SELECT generate_series(
+					($1::timestamptz AT TIME ZONE 'Asia/Jakarta')::date,
+					(NOW() AT TIME ZONE 'Asia/Jakarta')::date,
+					interval '1 day'
+				)::date AS d
+			),
+			v AS (
+				SELECT (created_at AT TIME ZONE 'Asia/Jakarta')::date AS d,
+				       COUNT(*)::int AS visits,
+				       COUNT(*) FILTER (WHERE utm_source = 'qr')::int AS qr_visits
+				FROM traffic_events
+				WHERE created_at >= $1
+				  AND ($2::text IS NULL OR branch_slug = $2)
+				GROUP BY 1
+			),
+			o AS (
+				SELECT (created_at AT TIME ZONE 'Asia/Jakarta')::date AS d,
+				       COUNT(*)::int AS orders
+				FROM orders
+				WHERE created_at >= $1
+				  AND status IN %s
+				  AND ($3::uuid IS NULL OR branch_id = $3)
+				GROUP BY 1
+			)
+			SELECT to_char(days.d, 'YYYY-MM-DD'),
+			       COALESCE(v.visits, 0)::int,
+			       COALESCE(v.qr_visits, 0)::int,
+			       COALESCE(o.orders, 0)::int
+			FROM days
+			LEFT JOIN v ON v.d = days.d
+			LEFT JOIN o ON o.d = days.d
+			ORDER BY days.d ASC
+		`, validOrderStatuses)
+		dailyRows, err := r.db.Query(gctx, dailyQuery, since, branchSlug, branchID)
+		if err != nil {
+			return fmt.Errorf("traffic daily: %w", err)
+		}
+		defer dailyRows.Close()
+		daily := []dto.TrafficDailyPoint{}
+		for dailyRows.Next() {
+			var p dto.TrafficDailyPoint
+			if err := dailyRows.Scan(&p.Date, &p.Visits, &p.QRVisits, &p.Orders); err != nil {
+				return fmt.Errorf("scan traffic daily: %w", err)
+			}
+			daily = append(daily, p)
+		}
+		if err := dailyRows.Err(); err != nil {
+			return fmt.Errorf("traffic daily rows: %w", err)
+		}
+		out.Daily = daily
+		return nil
+	})
+
+	if err := g.Wait(); err != nil {
+		return nil, err
 	}
 
 	return out, nil

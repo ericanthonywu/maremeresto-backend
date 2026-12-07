@@ -1079,12 +1079,12 @@ func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*model.Order, err
 	return order, nil
 }
 
-func (s *Service) ListOrders(ctx context.Context, branchID *uuid.UUID, status, search string, dateFrom, dateTo *time.Time, includeActive bool, limit, offset int) ([]model.Order, int, error) {
-	return s.repo.ListOrders(ctx, branchID, status, search, dateFrom, dateTo, includeActive, limit, offset)
+func (s *Service) ListOrders(ctx context.Context, branchID *uuid.UUID, status, orderType, search string, dateFrom, dateTo *time.Time, includeActive bool, limit, offset int) ([]model.Order, int, error) {
+	return s.repo.ListOrders(ctx, branchID, status, orderType, search, dateFrom, dateTo, includeActive, limit, offset)
 }
 
-func (s *Service) CountOrdersByStatus(ctx context.Context, branchID *uuid.UUID, dateFrom, dateTo *time.Time, includeActive bool) (map[string]int, error) {
-	return s.repo.CountOrdersByStatus(ctx, branchID, dateFrom, dateTo, includeActive)
+func (s *Service) CountOrdersByStatus(ctx context.Context, branchID *uuid.UUID, orderType string, dateFrom, dateTo *time.Time, includeActive bool) (map[string]int, error) {
+	return s.repo.CountOrdersByStatus(ctx, branchID, orderType, dateFrom, dateTo, includeActive)
 }
 
 // ListOrdersForCustomer returns the signed-in customer's own order history.
@@ -2789,5 +2789,5 @@ func (s *Service) RecordVisit(ctx context.Context, req dto.RecordVisitRequest, u
 }
 
 func (s *Service) GetTrafficAnalytics(ctx context.Context, days int, branchID *uuid.UUID) (*dto.TrafficAnalyticsResponse, error) {
-	return s.repo.GetTrafficAnalytics(ctx, days, branchID)
+	return s.repo.GetTrafficAnalytics(ctx, days, branchID, OutletLocation)
 }

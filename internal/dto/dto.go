@@ -856,6 +856,13 @@ type BranchSalesPoint struct {
 	UnavailableMenuCount int       `json:"unavailable_menu_count"`
 }
 
+type ActiveQueueBreakdown struct {
+	Accepted  int `json:"accepted"`
+	Preparing int `json:"preparing"`
+	Ready     int `json:"ready"`
+	OnTheWay  int `json:"on_the_way"`
+}
+
 type DashboardStats struct {
 	Period               string                 `json:"period"`
 	Granularity          string                 `json:"granularity"`
@@ -871,6 +878,7 @@ type DashboardStats struct {
 	AvgOrder             int                    `json:"avg_order"`
 	AvgNetOrder          int                    `json:"avg_net_order"`
 	PendingOrders        int                    `json:"pending_orders"`
+	ActiveQueue          ActiveQueueBreakdown   `json:"active_queue"`
 	UnpaidOrders         int                    `json:"unpaid_orders"`
 	CompletedOrders      int                    `json:"completed_orders"`
 	CancelledOrders      int                    `json:"cancelled_orders"`
@@ -879,6 +887,7 @@ type DashboardStats struct {
 	OrdersDeltaPct       *float64               `json:"orders_delta_pct"`
 	RevenueDeltaPct      *float64               `json:"revenue_delta_pct"`
 	NetSalesDeltaPct     *float64               `json:"net_sales_delta_pct"`
+	AvgOrderDeltaPct     *float64               `json:"avg_order_delta_pct"`
 	Hourly               []HourlySalesPoint     `json:"hourly"`
 	Series               []SalesSeriesPoint     `json:"series"`
 	OrderTypes           OrderTypeBreakdown     `json:"order_types"`
