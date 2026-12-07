@@ -588,49 +588,32 @@ func (r *UpdateCategoryRequest) Validate() error {
 }
 
 type UpdateBranchSettingsRequest struct {
-	ID                    *uuid.UUID     `json:"id,omitempty"`
-	BranchID              *uuid.UUID     `json:"branch_id"`
-	OperatingHours        map[string]any `json:"operating_hours"`
-	MaxDeliveryRadiusKm   int            `json:"max_delivery_radius_km"`
-	BaseDeliveryFeeNear   int            `json:"base_delivery_fee_near"`
-	BaseDeliveryFeeMid    int            `json:"base_delivery_fee_mid"`
-	BaseDeliveryFeeFar    int            `json:"base_delivery_fee_far"`
-	NearThresholdKm       int            `json:"near_threshold_km"`
-	MidThresholdKm        int            `json:"mid_threshold_km"`
-	ServiceFee            int            `json:"service_fee"`
-	MinOrderAmount        int            `json:"min_order_amount"`
-	FreeDeliveryThreshold int            `json:"free_delivery_threshold"`
-	WhatsappNumber        string         `json:"whatsapp_number"`
-	Description           string         `json:"description"`
-	HalalCertificateID    string         `json:"halal_certificate_id"`
-	UpdatedAt             any            `json:"updated_at,omitempty"`
+	ID                  *uuid.UUID     `json:"id,omitempty"`
+	BranchID            *uuid.UUID     `json:"branch_id"`
+	OperatingHours      map[string]any `json:"operating_hours"`
+	MaxDeliveryRadiusKm int            `json:"max_delivery_radius_km"`
+	ServiceFee          int            `json:"service_fee"`
+	MinOrderAmount      int            `json:"min_order_amount"`
+	WhatsappNumber      string         `json:"whatsapp_number"`
+	Description         string         `json:"description"`
+	HalalCertificateID  string         `json:"halal_certificate_id"`
+	UpdatedAt           any            `json:"updated_at,omitempty"`
 }
 
 // Validate rejects settings that would make the storefront unusable, e.g. a
-// mid tier cheaper than the near tier or a zero delivery radius.
+// zero delivery radius or negative service fee.
 func (r *UpdateBranchSettingsRequest) Validate() error {
-	if r.NearThresholdKm < 1 || r.MidThresholdKm <= r.NearThresholdKm {
-		return apperror.Invalid("batas jarak menengah harus lebih besar dari batas dekat")
-	}
-	if r.MaxDeliveryRadiusKm < r.MidThresholdKm {
-		return apperror.Invalid("radius maksimal tidak boleh lebih kecil dari batas jarak menengah")
+	if r.MaxDeliveryRadiusKm < 1 {
+		return apperror.Invalid("radius maksimal minimal 1 km")
 	}
 	if r.MaxDeliveryRadiusKm > 50 {
 		return apperror.Invalid("radius maksimal tidak boleh lebih dari 50 km")
 	}
-	for _, fee := range []int{r.BaseDeliveryFeeNear, r.BaseDeliveryFeeMid, r.BaseDeliveryFeeFar, r.ServiceFee} {
-		if fee < 0 || fee > 1000000 {
-			return apperror.Invalid("tarif harus antara Rp 0 dan Rp 1.000.000")
-		}
-	}
-	if r.BaseDeliveryFeeMid < r.BaseDeliveryFeeNear || r.BaseDeliveryFeeFar < r.BaseDeliveryFeeMid {
-		return apperror.Invalid("tarif ongkir harus naik sesuai jarak")
+	if r.ServiceFee < 0 || r.ServiceFee > 1000000 {
+		return apperror.Invalid("biaya layanan harus antara Rp 0 dan Rp 1.000.000")
 	}
 	if r.MinOrderAmount < 0 || r.MinOrderAmount > 10000000 {
 		return apperror.Invalid("minimal order tidak valid")
-	}
-	if r.FreeDeliveryThreshold < 0 || r.FreeDeliveryThreshold > 100000000 {
-		return apperror.Invalid("ambang gratis ongkir tidak valid")
 	}
 	if strings.TrimSpace(r.WhatsappNumber) != "" {
 		if len(r.WhatsappNumber) > 30 {
@@ -762,7 +745,6 @@ type BranchDeliveryQuote struct {
 	MaxRadiusKm      int       `json:"max_radius_km"`
 	WithinRadius     bool      `json:"within_radius"`
 	WithinSolo       bool      `json:"within_solo"`
-	FreeDeliveryFrom int       `json:"free_delivery_from"`
 	IsOpenNow        bool      `json:"is_open_now"`
 	IsNearest        bool      `json:"is_nearest"`
 }

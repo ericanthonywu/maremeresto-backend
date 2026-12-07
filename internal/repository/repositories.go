@@ -1718,18 +1718,16 @@ func (r *Repository) FindPromoByCode(ctx context.Context, code string) (*model.P
 // ---------------------------------------------------------------------
 func (r *Repository) FindSettingsByBranchID(ctx context.Context, branchID uuid.UUID) (*model.BranchSettings, error) {
 	query := `
-		SELECT id, branch_id, operating_hours, max_delivery_radius_km, base_delivery_fee_near,
-		       base_delivery_fee_mid, base_delivery_fee_far, near_threshold_km, mid_threshold_km,
-		       service_fee, min_order_amount, free_delivery_threshold, whatsapp_number, description,
+		SELECT id, branch_id, operating_hours, max_delivery_radius_km,
+		       service_fee, min_order_amount, whatsapp_number, description,
 		       halal_certificate_id, updated_at
 		FROM branch_settings WHERE branch_id = $1
 	`
 	var s model.BranchSettings
 	var hoursJSON []byte
 	err := r.db.QueryRow(ctx, query, branchID).Scan(
-		&s.ID, &s.BranchID, &hoursJSON, &s.MaxDeliveryRadiusKm, &s.BaseDeliveryFeeNear,
-		&s.BaseDeliveryFeeMid, &s.BaseDeliveryFeeFar, &s.NearThresholdKm, &s.MidThresholdKm,
-		&s.ServiceFee, &s.MinOrderAmount, &s.FreeDeliveryThreshold, &s.WhatsappNumber, &s.Description,
+		&s.ID, &s.BranchID, &hoursJSON, &s.MaxDeliveryRadiusKm,
+		&s.ServiceFee, &s.MinOrderAmount, &s.WhatsappNumber, &s.Description,
 		&s.HalalCertificateID, &s.UpdatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -1751,15 +1749,13 @@ func (r *Repository) UpdateSettings(ctx context.Context, s *model.BranchSettings
 	}
 	query := `
 		UPDATE branch_settings
-		SET operating_hours = $1, max_delivery_radius_km = $2, base_delivery_fee_near = $3,
-		    base_delivery_fee_mid = $4, base_delivery_fee_far = $5, near_threshold_km = $6,
-		    mid_threshold_km = $7, service_fee = $8, min_order_amount = $9, free_delivery_threshold = $10,
-		    whatsapp_number = $11, description = $12, halal_certificate_id = $13, updated_at = NOW()
-		WHERE branch_id = $14
+		SET operating_hours = $1, max_delivery_radius_km = $2,
+		    service_fee = $3, min_order_amount = $4,
+		    whatsapp_number = $5, description = $6, halal_certificate_id = $7, updated_at = NOW()
+		WHERE branch_id = $8
 	`
 	res, err := r.db.Exec(ctx, query,
-		hoursBytes, s.MaxDeliveryRadiusKm, s.BaseDeliveryFeeNear, s.BaseDeliveryFeeMid, s.BaseDeliveryFeeFar,
-		s.NearThresholdKm, s.MidThresholdKm, s.ServiceFee, s.MinOrderAmount, s.FreeDeliveryThreshold,
+		hoursBytes, s.MaxDeliveryRadiusKm, s.ServiceFee, s.MinOrderAmount,
 		s.WhatsappNumber, s.Description, s.HalalCertificateID, s.BranchID,
 	)
 	if err != nil {
@@ -1930,9 +1926,8 @@ func (r *Repository) DeleteCategory(ctx context.Context, id uuid.UUID) error {
 // listing branches costs one query instead of one per branch.
 func (r *Repository) ListSettingsByBranch(ctx context.Context) (map[uuid.UUID]model.BranchSettings, error) {
 	query := `
-		SELECT id, branch_id, operating_hours, max_delivery_radius_km, base_delivery_fee_near,
-		       base_delivery_fee_mid, base_delivery_fee_far, near_threshold_km, mid_threshold_km,
-		       service_fee, min_order_amount, free_delivery_threshold, whatsapp_number, description,
+		SELECT id, branch_id, operating_hours, max_delivery_radius_km,
+		       service_fee, min_order_amount, whatsapp_number, description,
 		       halal_certificate_id, updated_at
 		FROM branch_settings
 	`
@@ -1947,9 +1942,8 @@ func (r *Repository) ListSettingsByBranch(ctx context.Context) (map[uuid.UUID]mo
 		var s model.BranchSettings
 		var hoursJSON []byte
 		if err := rows.Scan(
-			&s.ID, &s.BranchID, &hoursJSON, &s.MaxDeliveryRadiusKm, &s.BaseDeliveryFeeNear,
-			&s.BaseDeliveryFeeMid, &s.BaseDeliveryFeeFar, &s.NearThresholdKm, &s.MidThresholdKm,
-			&s.ServiceFee, &s.MinOrderAmount, &s.FreeDeliveryThreshold, &s.WhatsappNumber, &s.Description,
+			&s.ID, &s.BranchID, &hoursJSON, &s.MaxDeliveryRadiusKm,
+			&s.ServiceFee, &s.MinOrderAmount, &s.WhatsappNumber, &s.Description,
 			&s.HalalCertificateID, &s.UpdatedAt,
 		); err != nil {
 			return nil, err

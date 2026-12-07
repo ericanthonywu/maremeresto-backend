@@ -848,7 +848,7 @@ func (s *Service) CreateOrder(ctx context.Context, userID *uuid.UUID, req *dto.C
 		}
 	}
 
-	deliveryFee := DeliveryFee(settings, distanceKm, subtotal, req.OrderType)
+	deliveryFee := 0
 	var courierCompanyPtr, courierTypePtr, courierNamePtr *string
 	isCourierCOD := false
 	if isDelivery && s.biteship.Enabled() {
@@ -2561,8 +2561,8 @@ func (s *Service) UpdateBranchSettings(ctx context.Context, branchID uuid.UUID, 
 		return nil, err
 	}
 
-	// Start from the stored row so delivery pricing the request does not carry
-	// (radius, fee tiers, thresholds) is preserved rather than reset.
+	// Start from the stored row so fields the request does not carry
+	// are preserved rather than reset.
 	settings, err := s.repo.FindSettingsByBranchID(ctx, branchID)
 	if err != nil {
 		return nil, err

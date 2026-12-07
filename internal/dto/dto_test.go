@@ -174,9 +174,8 @@ func TestCreateMenuItemValidate(t *testing.T) {
 func TestUpdateBranchSettingsValidate(t *testing.T) {
 	base := func() UpdateBranchSettingsRequest {
 		return UpdateBranchSettingsRequest{
-			MaxDeliveryRadiusKm: 12, NearThresholdKm: 3, MidThresholdKm: 7,
-			BaseDeliveryFeeNear: 8000, BaseDeliveryFeeMid: 12000, BaseDeliveryFeeFar: 18000,
-			ServiceFee: 2000, MinOrderAmount: 20000, FreeDeliveryThreshold: 150000,
+			MaxDeliveryRadiusKm: 10,
+			ServiceFee: 2000, MinOrderAmount: 20000,
 			WhatsappNumber: "081234567890",
 			OperatingHours: map[string]any{
 				"weekday": map[string]any{"open": "08:00", "close": "22:00"},
@@ -193,11 +192,9 @@ func TestUpdateBranchSettingsValidate(t *testing.T) {
 	}
 
 	cases := map[string]func(*UpdateBranchSettingsRequest){
-		"mid below near threshold": func(r *UpdateBranchSettingsRequest) { r.MidThresholdKm = 2 },
-		"radius below mid":         func(r *UpdateBranchSettingsRequest) { r.MaxDeliveryRadiusKm = 5 },
+		"radius below 1":           func(r *UpdateBranchSettingsRequest) { r.MaxDeliveryRadiusKm = 0 },
 		"radius absurd":            func(r *UpdateBranchSettingsRequest) { r.MaxDeliveryRadiusKm = 500 },
-		"fees not increasing":      func(r *UpdateBranchSettingsRequest) { r.BaseDeliveryFeeFar = 1000 },
-		"negative fee":             func(r *UpdateBranchSettingsRequest) { r.BaseDeliveryFeeNear = -1 },
+		"negative service fee":     func(r *UpdateBranchSettingsRequest) { r.ServiceFee = -1 },
 		"bad whatsapp":             func(r *UpdateBranchSettingsRequest) { r.WhatsappNumber = "12345" },
 		"halal certificate too long": func(r *UpdateBranchSettingsRequest) {
 			r.HalalCertificateID = strings.Repeat("A", 161)

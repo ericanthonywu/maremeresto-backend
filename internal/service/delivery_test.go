@@ -55,57 +55,6 @@ func TestRoadDistanceAppliesFloorAndRounding(t *testing.T) {
 	}
 }
 
-func settings() *model.BranchSettings {
-	return &model.BranchSettings{
-		BaseDeliveryFeeNear:   0,
-		BaseDeliveryFeeMid:    8000,
-		BaseDeliveryFeeFar:    12000,
-		NearThresholdKm:       1,
-		MidThresholdKm:        5,
-		FreeDeliveryThreshold: 0,
-		ServiceFee:            2000,
-	}
-}
-
-func TestDeliveryFeeTiers(t *testing.T) {
-	s := settings()
-
-	cases := []struct {
-		name      string
-		distance  float64
-		subtotal  int
-		orderType string
-		want      int
-	}{
-		{"free at one kilometre", 1.0, 50000, "delivery", 0},
-		{"mid distance is zero", 1.1, 50000, "delivery", 0},
-		{"five kilometre boundary is zero", 5.0, 50000, "delivery", 0},
-		{"far distance is zero", 5.1, 50000, "delivery", 0},
-		{"ten kilometres is zero", 10.0, 50000, "delivery", 0},
-		{"pickup is never charged", 9.0, 50000, "pickup", 0},
-		{"scheduled is zero", 5.1, 50000, "scheduled", 0},
-		{"subtotal does not change zero fee", 9.0, 200000, "delivery", 0},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := DeliveryFee(s, tc.distance, tc.subtotal, tc.orderType); got != tc.want {
-				t.Errorf("DeliveryFee(%v km, Rp%d, %s) = %d, want %d",
-					tc.distance, tc.subtotal, tc.orderType, got, tc.want)
-			}
-		})
-	}
-}
-
-func TestDeliveryFeeIsNotChangedBySubtotal(t *testing.T) {
-	s := settings()
-	s.FreeDeliveryThreshold = 0
-
-	if got := DeliveryFee(s, 2.0, 10_000_000, "delivery"); got != 0 {
-		t.Errorf("expected zero delivery fee, got %d", got)
-	}
-}
-
 func TestEtaGrowsWithDistance(t *testing.T) {
 	near := EtaMinutes(1.0)
 	far := EtaMinutes(10.0)

@@ -50,22 +50,16 @@ type Branch struct {
 }
 
 type BranchSettings struct {
-	ID                    uuid.UUID      `json:"id"`
-	BranchID              uuid.UUID      `json:"branch_id"`
-	OperatingHours        map[string]any `json:"operating_hours"`
-	MaxDeliveryRadiusKm   int            `json:"max_delivery_radius_km"`
-	BaseDeliveryFeeNear   int            `json:"base_delivery_fee_near"`
-	BaseDeliveryFeeMid    int            `json:"base_delivery_fee_mid"`
-	BaseDeliveryFeeFar    int            `json:"base_delivery_fee_far"`
-	NearThresholdKm       int            `json:"near_threshold_km"`
-	MidThresholdKm        int            `json:"mid_threshold_km"`
-	ServiceFee            int            `json:"service_fee"`
-	MinOrderAmount        int            `json:"min_order_amount"`
-	FreeDeliveryThreshold int            `json:"free_delivery_threshold"`
-	WhatsappNumber        string         `json:"whatsapp_number"`
-	Description           *string        `json:"description,omitempty"`
-	HalalCertificateID    string         `json:"halal_certificate_id"`
-	UpdatedAt             time.Time      `json:"updated_at"`
+	ID                  uuid.UUID      `json:"id"`
+	BranchID            uuid.UUID      `json:"branch_id"`
+	OperatingHours      map[string]any `json:"operating_hours"`
+	MaxDeliveryRadiusKm int            `json:"max_delivery_radius_km"`
+	ServiceFee          int            `json:"service_fee"`
+	MinOrderAmount      int            `json:"min_order_amount"`
+	WhatsappNumber      string         `json:"whatsapp_number"`
+	Description         *string        `json:"description,omitempty"`
+	HalalCertificateID  string         `json:"halal_certificate_id"`
+	UpdatedAt           time.Time      `json:"updated_at"`
 }
 
 type Category struct {

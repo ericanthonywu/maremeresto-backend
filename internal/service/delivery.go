@@ -79,13 +79,6 @@ func RoadDistanceKm(lat1, lon1, lat2, lon2 float64) float64 {
 	return math.Round(d*10) / 10
 }
 
-// DeliveryFee returns 0 because delivery fees are no longer charged by the
-// application (customers pay shipping directly to the courier / COD unless
-// Biteship live rates are enabled).
-func DeliveryFee(_ *model.BranchSettings, _ float64, _ int, _ string) int {
-	return 0
-}
-
 // EtaMinutes estimates door-to-door time including preparation.
 func EtaMinutes(distanceKm float64) int {
 	riding := distanceKm / courierKmPerHour * 60.0
@@ -93,19 +86,13 @@ func EtaMinutes(distanceKm float64) int {
 }
 
 // defaultSettings is used only when a branch has no settings row yet, so a
-// missing row degrades to a sane price rather than a zero-rupiah delivery.
+// missing row degrades to sane platform defaults.
 func defaultSettings(branchID uuid.UUID) *model.BranchSettings {
 	return &model.BranchSettings{
-		BranchID:              branchID,
-		ServiceFee:            2000,
-		BaseDeliveryFeeNear:   0,
-		BaseDeliveryFeeMid:    8000,
-		BaseDeliveryFeeFar:    12000,
-		NearThresholdKm:       1,
-		MidThresholdKm:        5,
-		MaxDeliveryRadiusKm:   10,
-		MinOrderAmount:        0,
-		FreeDeliveryThreshold: 0,
+		BranchID:            branchID,
+		ServiceFee:          2000,
+		MaxDeliveryRadiusKm: 10,
+		MinOrderAmount:      0,
 	}
 }
 
@@ -155,7 +142,6 @@ func (s *Service) QuoteDelivery(ctx context.Context, req *dto.DeliveryQuoteReque
 			return nil, err
 		}
 		distance := RoadDistanceKm(req.Lat, req.Lon, b.Latitude, b.Longitude)
-		fee := DeliveryFee(set, distance, req.Subtotal, orderType)
 
 		maxRadius := effectiveMaxRadiusKm(set)
 		serviceable := withinSolo && distance <= maxRadius
@@ -163,22 +149,21 @@ func (s *Service) QuoteDelivery(ctx context.Context, req *dto.DeliveryQuoteReque
 		openNow := b.IsOpen && IsWithinOperatingHours(set.OperatingHours, now)
 
 		quotes[i] = dto.BranchDeliveryQuote{
-			BranchID:         b.ID,
-			BranchSlug:       b.Slug,
-			BranchName:       b.Name,
-			BranchAddress:    b.Address,
-			DistanceKm:       distance,
-			DistanceMeters:   int(math.Round(distance * 1000)),
-			DeliveryFee:      fee,
-			BiteshipEnabled:  s.biteship.Enabled(),
-			ServiceFee:       set.ServiceFee,
-			MinOrderAmount:   0, // Minimum order removed
-			EtaMinutes:       EtaMinutes(distance),
-			MaxRadiusKm:      int(maxRadius),
-			WithinRadius:     serviceable,
-			WithinSolo:       withinSolo,
-			FreeDeliveryFrom: 0,
-			IsOpenNow:        openNow,
+			BranchID:        b.ID,
+			BranchSlug:      b.Slug,
+			BranchName:      b.Name,
+			BranchAddress:   b.Address,
+			DistanceKm:      distance,
+			DistanceMeters:  int(math.Round(distance * 1000)),
+			DeliveryFee:     0,
+			BiteshipEnabled: s.biteship.Enabled(),
+			ServiceFee:      set.ServiceFee,
+			MinOrderAmount:  0, // Minimum order removed
+			EtaMinutes:      EtaMinutes(distance),
+			MaxRadiusKm:     int(maxRadius),
+			WithinRadius:    serviceable,
+			WithinSolo:      withinSolo,
+			IsOpenNow:       openNow,
 		}
 	}
 

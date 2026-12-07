@@ -1,0 +1,7 @@
+ALTER TABLE branch_settings
+    ADD COLUMN IF NOT EXISTS base_delivery_fee_near INT NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS base_delivery_fee_mid INT NOT NULL DEFAULT 8000,
+    ADD COLUMN IF NOT EXISTS base_delivery_fee_far INT NOT NULL DEFAULT 12000,
+    ADD COLUMN IF NOT EXISTS near_threshold_km INT NOT NULL DEFAULT 1,
+    ADD COLUMN IF NOT EXISTS mid_threshold_km INT NOT NULL DEFAULT 5,
+    ADD COLUMN IF NOT EXISTS free_delivery_threshold INT NOT NULL DEFAULT 0;
